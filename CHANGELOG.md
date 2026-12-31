@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Changed
 
+- The dev server renders a page when it is opened instead of rendering the whole site first and after every edit. On 2,000 pages, the first one shows after 0.4 s instead of 2.2 s, and an edit to a layout after 35 ms instead of 1.5 s. Changes that come together make one rebuild. An error in a page is reported when the page is opened.
 - Images are encoded in parallel and kept in Vite's `cacheDir` between builds. 12 photos took 26 s in every build that started without `dist`; on 4 cores they now take 6 s the first time and 0.3 s after that. PNGs are compressed with sharp's effort 7 instead of 10: about the same size in half the time.
 - Parsed Markdown is kept in `cacheDir` too: 2,000 pages build in 0.6 s instead of 1.2 s when most did not change. See "Faster builds in CI" in the README.
 - `yaml` replaces `js-yaml` and its dependency `argparse`.
@@ -13,6 +14,7 @@ All notable changes to this project are documented in this file. Format loosely 
 ### Fixed
 
 - A page with an empty frontmatter block failed the build.
+- The dev server missed an edit when a file took more than a moment to be written: it read half of it, and Vite's watcher does not report what follows within 50 ms.
 - On Windows, CSS, JS and Markdown assets had wrong entries in the asset manifest, so `asset()` and `inline_asset()` did not find them.
 
 ### Removed
