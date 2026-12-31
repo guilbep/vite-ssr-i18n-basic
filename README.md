@@ -182,6 +182,7 @@ All options have sensible defaults:
 | `linkRewrite` | `"safety-net"` | Turns page keys in `href` into that page's route, and resolves other relative `href`/`src` against the page's folder under `basePath`. `"off"` disables. |
 | `emitRootRedirect` | `locales.length > 1` | Root `index.html` that redirects to the visitor's language. Off by default for a single locale, so a page routed to `/` is not overwritten. |
 | `markdown` | `{}` | `.md` pages: `{ layout, eta, extensions }`. See [Markdown pages](#markdown-pages). |
+| `incremental` | `false` | Production builds only render the pages that changed. See [Incremental builds](#incremental-builds). |
 | `minifyHtml` | `true` | Minify every emitted HTML file (pages, 404s, root redirect) in production: comments are removed and whitespace collapsed. Attributes, inline scripts and styles, and elements such as `<pre>` are left as written. `false` skips it. |
 | `copyPublic` | `true` | |
 
@@ -239,6 +240,12 @@ Encoded images and parsed Markdown are kept in Vite's [`cacheDir`](https://vite.
 ```
 
 Deleting the folder is always safe. Markdown is not cached when `markdown.extensions` is set, since an extension can depend on anything.
+
+## Incremental builds
+
+With `incremental: true`, a production build leaves a page alone when its source and everything templates can use are the same as in the previous build: layouts, partials, translations, routes, assets, public files, `vite.config.js` and what it imports. It needs the previous `dist` and `cacheDir`; without them, every page is rendered.
+
+Leave it off if a template's output depends on something else, such as the current date, an environment variable or a file it reads itself: unchanged pages would keep the old value.
 
 ## Asset pipeline
 

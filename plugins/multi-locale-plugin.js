@@ -38,6 +38,8 @@ import { WebmanifestGenerator } from "./generators/webmanifest-generator.js";
 import { RootRedirectGenerator } from "./generators/root-redirect-generator.js";
 import { MarkdownRenderer } from "./utils/markdown.js";
 import { listFiles } from "./utils/files.js";
+import { BuildState, siteKey } from "./utils/build-state.js";
+import { contentKey } from "./utils/cache.js";
 import {
   parsePageFile,
   loadRoutesConfig,
@@ -72,6 +74,7 @@ export function multiLocalePlugin(options = {}) {
     // more than one locale; with one, it would overwrite a page routed to /.
     emitRootRedirect = locales.length > 1,
     minifyHtml = true,
+    incremental = false, // Production builds skip the pages that did not change
     markdown = {}, // { layout, eta, extensions } for .md pages
   } = options;
 
@@ -102,6 +105,7 @@ export function multiLocalePlugin(options = {}) {
   let isProduction = false;
   let currentOutputDir = outputDir; // Will be set based on mode
   let currentRoutes = null; // Routes of the last generatePages()
+  let configFiles = []; // vite.config.js and what it imports
   let cacheDir = null; // Vite's cacheDir, set in configResolved
 
   // Initialize component modules with correct output directory
@@ -395,7 +399,38 @@ export function multiLocalePlugin(options = {}) {
       const batch = pages.slice(i, i + WRITE_BATCH);
       await Promise.all(batch.map((page) => pageRenderer.renderOne(page)));
     }
-    pageRenderer.markdown.cache?.save();
+  }
+
+  // Render the pages that an incremental build can't take from the previous one
+  async function renderChangedPages(pages) {
+    const { localeData, routesConfig, metaData } = pages[0] ?? {};
+    const site = siteKey({
+      values: [localeData, routesConfig, metaData, manifest, assetProcessor.getAssetHashes()],
+      paths: configFiles,
+      templates: [[srcDir, [".eta"]]],
+      // Files a template may inline, or whose existence matters to links
+      files: [
+        ["public", null],
+        [pagesDir, OPTIMIZABLE_IMAGE_EXTENSIONS],
+      ],
+    });
+    const state = new BuildState(`${cachePrefix()}-state.json`, site);
+    const sourceKeys = new Map();
+    const output = (page) => join(currentOutputDir, page.file);
+    const sourceKey = ({ relTemplate }) => {
+      if (!sourceKeys.has(relTemplate)) {
+        sourceKeys.set(relTemplate, contentKey(readFileSync(join(pagesDir, relTemplate))));
+      }
+      return sourceKeys.get(relTemplate);
+    };
+    const changed = pages.filter(
+      (page) => !state.isCurrent(page.file, output(page), sourceKey(page)),
+    );
+    await renderPages(changed);
+    pageRenderer.markdown.cache?.save({ all: changed.length === pages.length });
+    for (const page of changed) state.wrote(page.file, output(page), sourceKey(page));
+    state.save();
+    return changed.length;
   }
 
   // The dev server renders a page when it is asked for: starting, or editing a
@@ -445,9 +480,18 @@ export function multiLocalePlugin(options = {}) {
         });
       }
     }
-    if (isProduction) await renderPages([...pages.values()]);
-    else outdatedPages = pages;
-    console.log(`  ✓ ${pages.size} pages${isProduction ? "" : ", rendered when opened"}`);
+    let note = "";
+    if (!isProduction) {
+      outdatedPages = pages;
+      note = ", rendered when opened";
+    } else if (incremental && cacheDir) {
+      const rendered = await renderChangedPages([...pages.values()]);
+      note = `, ${pages.size - rendered} unchanged`;
+    } else {
+      await renderPages([...pages.values()]);
+      pageRenderer.markdown.cache?.save({ all: true });
+    }
+    console.log(`  ✓ ${pages.size} pages${note}`);
 
     // Before the generators below, which may write to the same paths
     removeStalePages([...pages.keys()]);
@@ -656,6 +700,9 @@ export function multiLocalePlugin(options = {}) {
       // - build: command='build', mode='production'
       isProduction = config.mode === "production";
       cacheDir = config.cacheDir;
+      configFiles = [config.configFile, ...(config.configFileDependencies ?? [])].filter(
+        (file) => file && existsSync(file),
+      );
       // Without it every include() re-reads and recompiles its partial on
       // every page: a nav partial cost ~0.1 s per build on 387 pages.
       eta.configure({ cache: isProduction });

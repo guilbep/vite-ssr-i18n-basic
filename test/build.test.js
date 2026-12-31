@@ -196,6 +196,59 @@ test("images are encoded once, then come from the cache", async (t) => {
   assert.equal(cache().length, 2);
 });
 
+test("an incremental build renders what changed, and nothing else", async (t) => {
+  const site = createSite(t, "demo");
+  site.edit("vite.config.js", "defineConfig({", 'defineConfig({\n  cacheDir: ".cache",');
+  site.edit(
+    "vite.config.js",
+    "createMultiLocalePlugin({",
+    "createMultiLocalePlugin({\n incremental: true,",
+  );
+  site.write("src/pages/one.md", "# One\n\n[logo](/logo.png)\n");
+  site.write("src/pages/two.md", "# Two\n");
+  const total = 8; // four pages in two locales
+  const rendered = async () => {
+    const { ok, log } = await site.build();
+    assert.ok(ok, log);
+    const [, pages, unchanged] = /✓ (\d+) pages, (\d+) unchanged/.exec(log);
+    assert.equal(Number(pages), total);
+    return pages - unchanged;
+  };
+  assert.equal(await rendered(), total);
+  assert.equal(await rendered(), 0);
+
+  site.write("src/pages/one.md", "# One, edited\n\n[logo](/logo.png)\n");
+  assert.equal(await rendered(), 2);
+  has(site.read("dist/fr/one.html"), "One, edited");
+
+  // An output someone else changed or removed
+  site.write("dist/en/two.html", "changed by another tool");
+  site.remove("dist/fr/two.html");
+  assert.equal(await rendered(), 2);
+  has(site.read("dist/en/two.html"), "Two</h1>");
+  has(site.read("dist/fr/two.html"), "Two</h1>");
+
+  // What any page may depend on
+  const layout = "src/layouts/main.eta";
+  const changes = {
+    "a layout": () => site.write(layout, `${site.read(layout)}<!-- -->`),
+    "a translation": () => {
+      const data = JSON.parse(site.read("src/data/fr.json"));
+      site.write("src/data/fr.json", JSON.stringify({ ...data, added: "x" }));
+    },
+    "a script": () => site.write("src/assets/js/new.js", "let a = 1"),
+    "a public file": () => site.write("public/logo.png", "logo"),
+    "a route": () => site.edit("routes.config.json", "/a-propos", "/apropos"),
+    "the configuration": () => site.write("vite.config.js", `${site.read("vite.config.js")}\n//`),
+  };
+  for (const [what, change] of Object.entries(changes)) {
+    change();
+    assert.equal(await rendered(), total, what);
+    assert.equal(await rendered(), 0, `after ${what}`);
+  }
+  has(site.read("dist/fr/one.html"), 'href="/logo.png"');
+});
+
 test("a page with empty frontmatter builds", async (t) => {
   const site = createSite(t, "single-locale");
   site.write("src/pages/empty.md", "---\n\n---\n# Empty\n");
