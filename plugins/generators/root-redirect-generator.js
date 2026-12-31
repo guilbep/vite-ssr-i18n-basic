@@ -30,10 +30,6 @@ export class RootRedirectGenerator {
 
   // Generate improved root index.html with cookie support
   async generateRootRedirect(routesConfig) {
-    const defaultHomeRoute =
-      getRoutePath("index", this.defaultLocale, routesConfig) ||
-      `/${this.defaultLocale}/`;
-
     // Transform routes to match the expected structure for the template
     const transformedRoutes = {};
     for (const locale of this.locales) {

@@ -2,7 +2,7 @@ import { writeFileSync } from "fs";
 import { join } from "path";
 import { fileURLToPath } from "url";
 import { Eta } from "eta";
-import { getRoutePath, getAllRoutePaths } from "../utils/locale-utils.js";
+import { getRoutePath } from "../utils/locale-utils.js";
 
 const TEMPLATES_DIR = fileURLToPath(new URL("../templates", import.meta.url));
 

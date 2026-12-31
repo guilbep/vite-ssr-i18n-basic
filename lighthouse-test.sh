@@ -20,10 +20,10 @@ SERVER_PID=$!
 
 # Wait for server to be ready
 echo "⏳ Waiting for server to start..."
-npx wait-on $BASE_URL
+curl --silent --output /dev/null --retry 60 --retry-delay 1 --retry-connrefused "$BASE_URL"
 
 echo "🔍 Running Lighthouse on: $FULL_URL"
-npx lighthouse $FULL_URL \
+npx --yes lighthouse@13.9.1 $FULL_URL \
   --only-categories=performance,accessibility,best-practices,seo \
   --output=html \
   --output-path=./lighthouse-report.html \

@@ -7,20 +7,14 @@ const cases = {
     "<p>\n  a \t b\n</p>\n\n<p>c</p>\n",
     "<p> a b </p> <p>c</p>",
   ],
-  "keeps non-breaking spaces": [
-    "<p>a\u00a0\u00a0b</p>",
-    "<p>a\u00a0\u00a0b</p>",
-  ],
+  "keeps non-breaking spaces": ["<p>a\u00a0\u00a0b</p>", "<p>a\u00a0\u00a0b</p>"],
   "removes comments, leaving one space": ["a <!-- x > y --> b", "a b"],
   "joins nothing that had no space": ["a<!-- x -->b", "ab"],
   "keeps conditional and ! comments": [
     "<!--[if IE]> x <![endif]--><!--! license -->",
     "<!--[if IE]> x <![endif]--><!--! license -->",
   ],
-  "ends a comment where browsers do": [
-    "<!--><b>x</b><!-- --!><i>y</i>",
-    "<b>x</b><i>y</i>",
-  ],
+  "ends a comment where browsers do": ["<!--><b>x</b><!-- --!><i>y</i>", "<b>x</b><i>y</i>"],
   "copies attribute values": [
     "<a title=\"a  > b\"  alt='<!-- c -->'>d</a>",
     "<a title=\"a  > b\"  alt='<!-- c -->'>d</a>",

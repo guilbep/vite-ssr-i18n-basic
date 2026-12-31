@@ -62,12 +62,7 @@ export class NotFoundGenerator {
       const custom404LocalePath = `${this.pagesDir}/404.${locale}.eta`;
 
       if (existsSync(custom404LocalePath) || existsSync(custom404Path)) {
-        html = await this.renderCustom404(
-          locale,
-          custom404Path,
-          custom404LocalePath,
-          routesConfig,
-        );
+        html = await this.renderCustom404(locale, custom404Path, custom404LocalePath, routesConfig);
       }
 
       // Fallback to basic 404 page
@@ -95,19 +90,13 @@ export class NotFoundGenerator {
       }
 
       const out = join(this.outputDir, localeDir, "404.html");
-      if (!existsSync(dirname(out)))
-        mkdirSync(dirname(out), { recursive: true });
+      if (!existsSync(dirname(out))) mkdirSync(dirname(out), { recursive: true });
       writeFileSync(out, html);
       console.log(`  ✓ ${localeDir}/404.html`);
     }
   }
 
-  async renderCustom404(
-    locale,
-    custom404Path,
-    custom404LocalePath,
-    routesConfig,
-  ) {
+  async renderCustom404(locale, custom404Path, custom404LocalePath, routesConfig) {
     if (!this.userEta) {
       console.warn("Eta environment not available for custom 404 rendering");
       return null;
@@ -117,34 +106,23 @@ export class NotFoundGenerator {
       const localeData = loadLocaleData(this.locales, this.dataDir);
       const translator = makeTranslator(localeData, locale, this.defaultLocale);
 
-      const templateFile = existsSync(custom404LocalePath)
-        ? "404." + locale + ".eta"
-        : "404.eta";
+      const templateFile = existsSync(custom404LocalePath) ? "404." + locale + ".eta" : "404.eta";
       const html = this.userEta.render("pages/" + templateFile, {
         ...this.globals,
         locale,
         locales: this.locales,
         alternates: [locale], // Only current locale for 404
         defaultLocale: this.defaultLocale,
-        rtl:
-          this.localesMeta[locale]?.rtl ||
-          ["ar", "he", "fa", "ur"].includes(locale),
+        rtl: this.localesMeta[locale]?.rtl || ["ar", "he", "fa", "ur"].includes(locale),
         t: translator,
         ...Object.fromEntries(
-          Object.entries(
-            localeData[locale] || localeData[this.defaultLocale] || {},
-          ),
+          Object.entries(localeData[locale] || localeData[this.defaultLocale] || {}),
         ),
         currentPage: "/404.html",
         page: { slug: "404" },
         isCurrentLocale: (l) => l === locale,
         getLocalizedUrl: (pageKeyOrPath, targetLocale = locale) =>
-          getLocalizedUrl(
-            pageKeyOrPath,
-            targetLocale,
-            this.locales,
-            routesConfig,
-          ),
+          getLocalizedUrl(pageKeyOrPath, targetLocale, this.locales, routesConfig),
         getRouteUrl: (pageKey, targetLocale = locale) => {
           return getRoutePath(pageKey, targetLocale, routesConfig) || "#";
         },
@@ -152,10 +130,7 @@ export class NotFoundGenerator {
 
       return html;
     } catch (err) {
-      console.warn(
-        `Could not render 404 template for ${locale}, using default:`,
-        err.message,
-      );
+      console.warn(`Could not render 404 template for ${locale}, using default:`, err.message);
       return null;
     }
   }
@@ -163,19 +138,16 @@ export class NotFoundGenerator {
   generateBasic404(locale, meta, routesConfig) {
     const localeData = loadLocaleData(this.locales, this.dataDir);
     // Undefined for a missing key, where t() would return the key itself
-    const translation = (key) =>
-      findTranslation(localeData, locale, this.defaultLocale, key);
+    const translation = (key) => findTranslation(localeData, locale, this.defaultLocale, key);
 
     // Build alternate URLs for all locales
     const alternateUrls = {};
     for (const altLocale of this.locales) {
-      const altUrl =
-        getRoutePath("404", altLocale, routesConfig) || `/${altLocale}/404`;
+      const altUrl = getRoutePath("404", altLocale, routesConfig) || `/${altLocale}/404`;
       alternateUrls[altLocale] = altUrl;
     }
 
-    const canonicalUrl =
-      getRoutePath("404", locale, routesConfig) || `/${locale}/404`;
+    const canonicalUrl = getRoutePath("404", locale, routesConfig) || `/${locale}/404`;
 
     return this.eta.render("404.html.eta", {
       locale,
@@ -184,11 +156,8 @@ export class NotFoundGenerator {
       title: translation("404.title") || "404 - Page Not Found",
       heading: translation("404.heading") || "404 - Page Not Found",
       description:
-        translation("404.description") ||
-        "The page you are looking for could not be found.",
-      message:
-        translation("404.message") ||
-        "The page you are looking for could not be found.",
+        translation("404.description") || "The page you are looking for could not be found.",
+      message: translation("404.message") || "The page you are looking for could not be found.",
       canonicalUrl,
       alternateUrls,
       errorCode: "404",

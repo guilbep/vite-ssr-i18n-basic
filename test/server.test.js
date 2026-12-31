@@ -39,27 +39,18 @@ for (const mode of ["dev", "preview"]) {
     for (const [path, type] of Object.entries(expected)) {
       await t.test(`serves ${path} as ${type}`, async () => {
         const res = await fetch(url + path);
-        assert.deepEqual(
-          [res.status, res.headers.get("content-type")],
-          [200, type],
-        );
+        assert.deepEqual([res.status, res.headers.get("content-type")], [200, type]);
         const body = Buffer.from(await res.arrayBuffer());
         if (/sample/.test(path)) assert.deepEqual(body, BYTES);
       });
     }
 
-    await t.test(
-      "serves nothing from outside the output directory",
-      async () => {
-        site.write("secret.txt", "outside-output-file");
-        for (const path of [
-          "/assets/%2e%2e/%2e%2e/secret.txt",
-          "/en/../../secret.txt",
-        ]) {
-          assert.doesNotMatch(await rawGet(url, path), /outside-output-file/);
-        }
-      },
-    );
+    await t.test("serves nothing from outside the output directory", async () => {
+      site.write("secret.txt", "outside-output-file");
+      for (const path of ["/assets/%2e%2e/%2e%2e/secret.txt", "/en/../../secret.txt"]) {
+        assert.doesNotMatch(await rawGet(url, path), /outside-output-file/);
+      }
+    });
   });
 }
 
@@ -67,8 +58,7 @@ test("the dev server rebuilds when a source changes", async (t) => {
   const site = createSite(t, "single-locale");
   const { url } = await site.serve("dev", "/de/");
   const page = (file, text) => () =>
-    site.exists(`.tmp/de/${file}`) &&
-    site.read(`.tmp/de/${file}`).includes(text);
+    site.exists(`.tmp/de/${file}`) && site.read(`.tmp/de/${file}`).includes(text);
 
   assert.equal((await fetch(`${url}/`)).status, 404); // no page at /, no 500
 
@@ -85,9 +75,7 @@ test("the dev server rebuilds when a source changes", async (t) => {
   site.write("src/pages/img/dot.svg", "<svg><!-- edited --></svg>");
   await until("a page image", page("img/dot.svg", "edited"));
   site.write("src/assets/css/new.css", "body { color: red }");
-  await until("a new stylesheet", () =>
-    site.exists(".tmp/assets/styles/new.css"),
-  );
+  await until("a new stylesheet", () => site.exists(".tmp/assets/styles/new.css"));
   site.write("src/pages/added.md", "# Added");
   await until("a new page", page("added.html", "Added"));
   site.remove("src/pages/added.md");

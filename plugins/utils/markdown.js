@@ -35,6 +35,7 @@ export class MarkdownRenderer {
     this.eta = options.eta ?? false; // run Eta over the source first
     this.etaPass = options.etaPass; // Eta instance for that pass
     this.ids = new Set(); // heading ids already used on the current page
+    this.page = {}; // last file read, and what was parsed from it
 
     const ids = this.ids;
     this.marked = new Marked({ gfm: true });
@@ -64,13 +65,18 @@ export class MarkdownRenderer {
   // Page HTML for one `.md` file. `data` is what `.eta` pages get; `eta`
   // renders the layout.
   render(file, data, eta) {
-    const { frontmatter, body } = parseFrontmatter(readFileSync(file, "utf8"));
-    const source =
-      (frontmatter.eta ?? this.eta)
-        ? this.etaPass.renderString(body, data)
-        : body;
-    this.ids.clear();
-    const content = this.marked.parse(source);
+    // A page's locales are rendered in a row, mostly from the same file:
+    // what does not depend on the locale is parsed once.
+    const raw = readFileSync(file, "utf8");
+    if (raw !== this.page.raw) this.page = { raw, ...parseFrontmatter(raw) };
+    const { frontmatter, body } = this.page;
+    const source = (frontmatter.eta ?? this.eta) ? this.etaPass.renderString(body, data) : body;
+    if (source !== this.page.source) {
+      this.ids.clear();
+      this.page.source = source;
+      this.page.content = this.marked.parse(source);
+    }
+    const { content } = this.page;
     const h1 = source.match(/^#\s+(.+)$/m);
     return eta.render(frontmatter.layout || this.layout, {
       ...data,

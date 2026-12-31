@@ -33,10 +33,7 @@ test("minifyJs leaves top-level names for other scripts", async () => {
 });
 
 test("minifyJs accepts modules and rejects invalid code", async () => {
-  assert.match(
-    await minifyJs('import x from "y"; export const z = x'),
-    /import.*export/s,
-  );
+  assert.match(await minifyJs('import x from "y"; export const z = x'), /import.*export/s);
   await assert.rejects(minifyJs("const = 1"));
 });
 
@@ -44,10 +41,7 @@ test("minifyCss", () => {
   const cases = [
     ["a , b {\n  color : red;\n}\n", "a ,b {color :red}"],
     ["/* don't */ a { b: c; } /* it's */", "a {b:c}"],
-    [
-      'a::after { content: "a;  }  /* x */"; }',
-      'a::after {content:"a;  }  /* x */"}',
-    ],
+    ['a::after { content: "a;  }  /* x */"; }', 'a::after {content:"a;  }  /* x */"}'],
     [
       "a { background: url(data:image/svg+xml;utf8,a: b); }",
       "a {background:url(data:image/svg+xml;utf8,a: b)}",
@@ -57,6 +51,5 @@ test("minifyCss", () => {
       "@media (min-width:1px) and (max-width:2px) {a :hover {width:calc(1px + 2px) } }",
     ],
   ];
-  for (const [input, expected] of cases)
-    assert.equal(minifyCss(input), expected);
+  for (const [input, expected] of cases) assert.equal(minifyCss(input), expected);
 });

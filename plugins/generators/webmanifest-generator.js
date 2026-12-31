@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
-import { join, dirname } from "path";
+import { join } from "path";
 import { fileURLToPath } from "url";
 import { Eta } from "eta";
 import { getRoutePath, findTranslation } from "../utils/locale-utils.js";
@@ -31,7 +31,7 @@ export class WebmanifestGenerator {
     if (existsSync(manifestPath)) {
       try {
         baseManifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-      } catch (err) {
+      } catch {
         console.warn("Could not parse site.webmanifest, using defaults");
       }
     }
@@ -39,19 +39,14 @@ export class WebmanifestGenerator {
     for (const locale of this.locales) {
       const meta = this.localesMeta[locale] || {};
       // Undefined for a missing key, where t() would return the key itself
-      const translation = (key) =>
-        findTranslation(localeData, locale, this.defaultLocale, key);
+      const translation = (key) => findTranslation(localeData, locale, this.defaultLocale, key);
 
       // Get the home route for this locale as start_url
-      const homeRoute =
-        getRoutePath("index", locale, routesConfig) || `/${locale}/`;
+      const homeRoute = getRoutePath("index", locale, routesConfig) || `/${locale}/`;
 
       // Get localized values
       const localizedName =
-        translation("site.name") ||
-        translation("meta.title") ||
-        baseManifest.name ||
-        "Website";
+        translation("site.name") || translation("meta.title") || baseManifest.name || "Website";
       const localizedShortName =
         translation("site.short_name") ||
         translation("meta.short_title") ||
@@ -81,9 +76,7 @@ export class WebmanifestGenerator {
           type: "image/png",
         },
       ];
-      const icons = Array.isArray(baseManifest.icons)
-        ? baseManifest.icons
-        : DEFAULT_ICONS;
+      const icons = Array.isArray(baseManifest.icons) ? baseManifest.icons : DEFAULT_ICONS;
       const themeColor = baseManifest.theme_color || "#ffffff";
       const backgroundColor = baseManifest.background_color || "#ffffff";
       const display = baseManifest.display || "standalone";
@@ -96,8 +89,7 @@ export class WebmanifestGenerator {
         startUrl: homeRoute,
         locale,
         scope: homeRoute,
-        dir:
-          meta.rtl || ["ar", "he", "fa", "ur"].includes(locale) ? "rtl" : "ltr",
+        dir: meta.rtl || ["ar", "he", "fa", "ur"].includes(locale) ? "rtl" : "ltr",
         themeColor,
         backgroundColor,
         display,

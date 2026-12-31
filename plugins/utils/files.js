@@ -1,5 +1,5 @@
 import { readdirSync, statSync } from "fs";
-import { extname, join, sep } from "path";
+import { extname, join, relative, sep } from "path";
 
 // Files under `dir`, at any depth, with one of the given extensions: sorted
 // paths relative to `dir`, with forward slashes. Dotfiles, and anything in a
@@ -7,21 +7,22 @@ import { extname, join, sep } from "path";
 export function listFiles(dir, extensions, { ignoreCase = false } = {}) {
   let entries;
   try {
-    entries = readdirSync(dir, { recursive: true });
+    entries = readdirSync(dir, { recursive: true, withFileTypes: true });
   } catch (err) {
     if (err.code === "ENOENT") return [];
     throw err;
   }
-  return entries
-    .filter((rel) => {
-      if (rel.split(sep).some((part) => part.startsWith("."))) return false;
-      const ext = extname(rel);
-      return (
-        extensions.includes(ignoreCase ? ext.toLowerCase() : ext) &&
-        // Follows a link to a file; a dangling one is not a file
-        statSync(join(dir, rel), { throwIfNoEntry: false })?.isFile()
-      );
-    })
-    .map((rel) => rel.replaceAll(sep, "/"))
-    .sort();
+  const files = [];
+  for (const entry of entries) {
+    const ext = extname(entry.name);
+    if (!extensions.includes(ignoreCase ? ext.toLowerCase() : ext)) continue;
+    const path = join(entry.parentPath, entry.name);
+    // Follows a link to a file; a dangling one is not a file
+    const isFile =
+      entry.isFile() ||
+      (entry.isSymbolicLink() && statSync(path, { throwIfNoEntry: false })?.isFile());
+    const rel = relative(dir, path).replaceAll(sep, "/");
+    if (isFile && !/(^|\/)\./.test(rel)) files.push(rel);
+  }
+  return files.sort();
 }

@@ -5,10 +5,40 @@ import { posix, resolve } from "path";
 // Locale regex for co-located variants
 export const LOCALE_RE = /\.([a-z]{2})\.eta$/;
 
+// Lookup tables over the routes, built once per configuration. Each page does
+// several lookups: scanning the list each time would make a build quadratic
+// in the number of pages.
+const indexes = new WeakMap();
+function indexOf(routesConfig) {
+  let index = indexes.get(routesConfig);
+  if (!index) {
+    index = { byKey: new Map(), keyByPath: new Map() };
+    indexes.set(routesConfig, index); // first: getRoutePath below uses byKey
+    for (const route of routesConfig.routes || []) {
+      if (!index.byKey.has(route.key)) index.byKey.set(route.key, route);
+    }
+    for (const key of index.byKey.keys()) {
+      for (const locale of Object.keys(routesConfig.basePath || {})) {
+        const path = getRoutePath(key, locale, routesConfig);
+        if (path && !index.keyByPath.has(barePath(path))) {
+          index.keyByPath.set(barePath(path), key);
+        }
+      }
+    }
+  }
+  return index;
+}
+
+// Links to a page may end in .html or a slash, or in neither
+const barePath = (path) => path.replace(/\/$/, "").replace(/\.html$/, "");
+
+export function getRoute(pageKey, routesConfig) {
+  return indexOf(routesConfig).byKey.get(pageKey);
+}
+
 // Helper function to get route path for a page key and locale
 export function getRoutePath(pageKey, locale, routesConfig) {
-  const routes = routesConfig.routes || [];
-  const route = routes.find((r) => r.key === pageKey);
+  const route = getRoute(pageKey, routesConfig);
 
   if (!route) return null;
 
@@ -47,14 +77,9 @@ export function getLocalizedUrl(keyOrPath, locale, locales, routesConfig) {
   const byKey = getRoutePath(keyOrPath, locale, routesConfig);
   if (byKey) return byKey;
 
-  const bare = (path) => path?.replace(/\/$/, "").replace(/\.html$/, "");
-  for (const { key } of routesConfig.routes || []) {
-    const isThisRoute = locales.some(
-      (l) => bare(getRoutePath(key, l, routesConfig)) === bare(keyOrPath),
-    );
-    const url = isThisRoute && getRoutePath(key, locale, routesConfig);
-    if (url) return url;
-  }
+  const key = indexOf(routesConfig).keyByPath.get(barePath(keyOrPath));
+  const url = key && getRoutePath(key, locale, routesConfig);
+  if (url) return url;
 
   const from = locales.find((l) => keyOrPath.startsWith(`/${l}/`));
   const rest = keyOrPath.slice(from ? from.length + 2 : 0).replace(/^\//, "");
@@ -64,10 +89,9 @@ export function getLocalizedUrl(keyOrPath, locale, locales, routesConfig) {
 // Helper function to get all route paths for a page key across all locales
 export function getAllRoutePaths(pageKey, routesConfig) {
   const paths = {};
-  const routes = routesConfig.routes || [];
   const locales = routesConfig.locales || [];
 
-  const route = routes.find((r) => r.key === pageKey);
+  const route = getRoute(pageKey, routesConfig);
   if (!route) return paths;
 
   // Handle path - could be string or object with locale keys
@@ -111,9 +135,7 @@ export function loadLocaleData(locales, dataDir) {
   const localeData = {};
   for (const locale of locales) {
     try {
-      const data = JSON.parse(
-        readFileSync(`${dataDir}/${locale}.json`, "utf8"),
-      );
+      const data = JSON.parse(readFileSync(`${dataDir}/${locale}.json`, "utf8"));
       localeData[locale] = data;
     } catch (err) {
       console.warn(`Could not load locale data for ${locale}:`, err.message);
@@ -207,10 +229,7 @@ export function rewriteLinksWithRoutes(
 ) {
   if (linkRewrite === "off") return html;
 
-  const basePath = (routesConfig.basePath?.[locale] ?? `/${locale}`).replace(
-    /\/$/,
-    "",
-  );
+  const basePath = (routesConfig.basePath?.[locale] ?? `/${locale}`).replace(/\/$/, "");
   // An empty basePath ("") would match every link, so it never counts here.
   const prefixes = Object.values(routesConfig.basePath || {}).filter(Boolean);
   const isFinal = (link) =>
@@ -231,10 +250,7 @@ export function rewriteLinksWithRoutes(
     // From a nested page, `setup.html` is its sibling before it is a
     // top-level page.
     const sibling = link.startsWith("/") ? key : posix.join(pageDir, key);
-    return (
-      getRoutePath(sibling, locale, routesConfig) ||
-      getRoutePath(key, locale, routesConfig)
-    );
+    return getRoutePath(sibling, locale, routesConfig) || getRoutePath(key, locale, routesConfig);
   };
 
   return html

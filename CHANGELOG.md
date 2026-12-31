@@ -8,6 +8,7 @@ All notable changes to this project are documented in this file. Format loosely 
 - The dev server rebuilds on Vite's own file watcher (`server.watch` options apply) instead of a second one; the `chokidar` dependency is gone (#29).
 - `minifyHtml` uses a small built-in minifier instead of `html-minifier-terser`, about 45 times faster. It removes comments and collapses whitespace, and no longer touches attributes, inline scripts or inline styles (#34).
 - Pages that were removed, renamed or rerouted since the last build are deleted from the output directory. Only pages the plugin wrote are deleted (#41).
+- Builds are about 5 times faster than 3.3.0: 1.6 s instead of 8 s for 2,000 pages (1,000 Markdown files in two locales). Markdown is parsed once for all locales, files are written in parallel, and the time per page no longer grows with the number of routes. Production builds log the number of pages instead of one line each.
 
 ### Removed
 - Dependencies `html-minifier-terser` and `glob`. The undocumented `cssPattern`, `jsPattern` and `imagePattern` options of `AssetProcessor` (`vite-ssr-i18n-basic/utils/asset-processor`) went with `glob`; the plugin never set them (#34, #35).
@@ -29,7 +30,8 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Internal
 - `npm test` runs the whole suite locally, on `node:test`: unit tests, builds of the demo and fixture, and the dev and preview servers. It replaces the shell steps in CI (#42).
-- All dependencies updated, including `@lhci/cli` 0.18, `vite` 8.4 and `wait-on` 9 (#12).
+- All dependencies updated, including `vite` 8.4 (#12).
+- `oxlint` and `oxfmt` check the code in CI. The Lighthouse tools are no longer installed with the project: the `lighthouse*` scripts fetch a pinned version when they run.
 
 ## [3.3.0] – 2026-10-02
 
