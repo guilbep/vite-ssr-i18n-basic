@@ -136,6 +136,7 @@ All helpers are available as bare identifiers in templates.
 | `siteUrl`                       | The `siteUrl` option. `hreflang` links need full addresses: `absoluteUrl(getLocalizedUrl(currentPage, l), siteUrl)`. |
 | `getLocalizedUrl(path, locale)` | Localized URL for the current page in another locale (hreflang).                                                   |
 | `getRouteUrl(key, locale?)`     | URL for a route by key.                                                                                            |
+| `pagesIn(folder)`               | The Markdown pages in a folder, to list them. See [Lists of pages](#lists-of-pages).                              |
 | `isCurrentLocale(locale)`       | `true` when rendering for `locale`.                                                                                |
 | `url`, `absoluteUrl`, `eq`, `locale_url` | Small URL helper functions.                                                                               |
 
@@ -216,6 +217,22 @@ createMultiLocalePlugin({
   },
 });
 ```
+
+### Lists of pages
+
+`pagesIn('blog')` returns the Markdown pages in `src/pages/blog`, in the language of the current page: the newest first, by the `date` in their frontmatter (`date: 2026-12-31`), then those without a date. `pagesIn('/')` returns all. Each has a `path`, a `title`, a `key` and its `frontmatter`. In a template such as `src/partials/posts.eta`:
+
+```eta
+<ul>
+<% for (const post of pagesIn('blog').filter((post) => !post.frontmatter.draft)) { %>
+  <li><a href="<%= post.path %>"><%= post.title %></a> <%= post.frontmatter.date ?? '' %></li>
+<% } %>
+</ul>
+```
+
+A Markdown page can show it too, with `eta: true` in its frontmatter: `<%~ include('/partials/posts') %>`. Leave no empty line in the partial then, as Markdown would end the HTML there.
+
+An [incremental build](#incremental-builds) always renders the pages that use `pagesIn` again.
 
 ### Extensions
 

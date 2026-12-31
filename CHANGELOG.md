@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [4.1.0] – 2026-12-31
+
+### Added
+
+- `pagesIn('blog')` gives templates the Markdown pages in a folder, newest first, to list the posts of a blog. See [Lists of pages](./README.md#lists-of-pages).
+
 ## [4.0.0] – 2026-12-31
 
 ### Breaking
