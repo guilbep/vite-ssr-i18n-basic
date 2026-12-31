@@ -16,6 +16,9 @@ name: Release
 # workflow's OIDC token for a short-lived publish credential. Requires
 # `id-token: write` permission (configured below). npm knows this workflow by
 # its file name, so releasing has to stay in release.yml.
+#
+# This job may publish: it runs no action other than GitHub's own, and no
+# install script of a dependency.
 
 on:
   workflow_dispatch:
@@ -40,17 +43,11 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.x'
+          node-version: '24.x' # its npm supports OIDC publishing (11.5.1 or later)
           registry-url: 'https://registry.npmjs.org/'
-          cache: npm
-
-      # OIDC trusted publishing requires npm ≥ 11.5.1. Node 24.x only bundles
-      # it from 24.5.0, so install the latest npm before publish.
-      - name: Upgrade npm to a version that supports OIDC publish
-        run: npm install -g npm@latest
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Verify the version to release
         id: version
@@ -79,18 +76,6 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Extract CHANGELOG entry for this version
-        id: changelog
-        run: |
-          set -e
-          # Section between this version header and the next.
-          BODY=$(awk '/^## \[?[0-9]+\.[0-9]+\.[0-9]+/{count++; if(count==2) exit} count==1{print}' CHANGELOG.md)
-          {
-            echo "body<<EOF"
-            echo "$BODY"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Publish to npm (OIDC trusted publishing)
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -103,9 +88,10 @@ jobs:
           fi
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: v${{ steps.version.outputs.version }}
-          target_commitish: ${{ github.sha }}
-          body: ${{ steps.changelog.outputs.body }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # The section of this version, up to the next one
+          awk -v title="## [$VERSION]" '/^## /{on = index($0, title) == 1} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --title "v$VERSION" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/notes.md"

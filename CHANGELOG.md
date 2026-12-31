@@ -13,6 +13,7 @@ All notable changes to this project are documented in this file. Format loosely 
 ### Fixed
 
 - A page with an empty frontmatter block failed the build.
+- On Windows, CSS, JS and Markdown assets had wrong entries in the asset manifest, so `asset()` and `inline_asset()` did not find them.
 
 ### Removed
 
@@ -20,7 +21,7 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Internal
 
-- CI runs three jobs instead of four, without an npm cache, and the contents of the package are checked by `npm test`.
+- CI covers Windows, macOS and Vite 5, runs without an npm cache, and checks the contents of the package in `npm test`. The release job uses only GitHub's own actions.
 
 ## [3.4.0] – 2026-12-31
 
