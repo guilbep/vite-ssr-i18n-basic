@@ -27,7 +27,6 @@ import {
   rmSync,
   copyFileSync,
 } from "fs";
-import { glob } from "glob";
 import { Eta } from "eta";
 import chokidar from "chokidar";
 
@@ -42,6 +41,7 @@ import { NotFoundGenerator } from "./generators/notfound-generator.js";
 import { WebmanifestGenerator } from "./generators/webmanifest-generator.js";
 import { RootRedirectGenerator } from "./generators/root-redirect-generator.js";
 import { MarkdownRenderer } from "./utils/markdown.js";
+import { listFiles } from "./utils/files.js";
 import {
   parsePageFile,
   loadRoutesConfig,
@@ -306,8 +306,7 @@ export function multiLocalePlugin(options = {}) {
   // page key => { default: "about.md", variants: { fr: "about.fr.md" } }.
   function discoverPages() {
     const byKey = new Map();
-    for (const f of glob.sync(`${pagesDir}/**/*.{eta,md}`).sort()) {
-      const rel = f.replace(`${pagesDir}/`, "");
+    for (const rel of listFiles(pagesDir, [".eta", ".md"])) {
       const { key, locale } = parsePageFile(rel, locales);
       const entry = byKey.get(key) || { default: null, variants: {} };
       const taken = locale ? entry.variants[locale] : entry.default;
@@ -341,9 +340,8 @@ export function multiLocalePlugin(options = {}) {
   // path lands: `img/a.png` → `<out><basePath>/img/a.png` for each locale.
   const PAGE_ASSET_GLOB = `**/*.{${OPTIMIZABLE_IMAGE_EXTENSIONS.map((e) => e.slice(1)).join(",")}}`;
   function copyPageAssets(routesConfig) {
-    for (const rel of glob.sync(PAGE_ASSET_GLOB, {
-      cwd: pagesDir,
-      nocase: true,
+    for (const rel of listFiles(pagesDir, OPTIMIZABLE_IMAGE_EXTENSIONS, {
+      ignoreCase: true,
     })) {
       for (const locale of locales) {
         const dest = join(currentOutputDir, routesConfig.basePath[locale], rel);

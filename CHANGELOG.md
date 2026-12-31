@@ -4,8 +4,18 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ## [Unreleased]
 
+### Changed
+- `minifyHtml` uses a small built-in minifier instead of `html-minifier-terser`, about 6 times faster. It removes comments and collapses whitespace, and no longer touches attributes, inline scripts or inline styles (#34).
+
+### Removed
+- Dependencies `html-minifier-terser` and `glob`. The undocumented `cssPattern`, `jsPattern` and `imagePattern` options of `AssetProcessor` (`vite-ssr-i18n-basic/utils/asset-processor`) went with `glob`; the plugin never set them (#34, #35).
+
+### Security
+- `npm audit` reports no advisories, in production or development dependencies (#12, #34, #35).
+
 ### Internal
-- `@lhci/cli` 0.18, `lighthouse` 13.9 and `vite` 8.4, plus a lockfile refresh: no advisories left in dev dependencies, and `cross-spawn`, `semver` and `terser` are fixed in the production tree (#12).
+- Unit tests with `node:test`, run by `npm test` and CI.
+- All dependencies updated, including `@lhci/cli` 0.18, `vite` 8.4 and `wait-on` 9 (#12).
 
 ## [3.3.0] – 2026-10-02
 
