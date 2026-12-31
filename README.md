@@ -136,6 +136,7 @@ All helpers are available as bare identifiers in templates.
 | `inline_asset(logicalPath)`     | Read the processed (minified, hashed) asset's contents and return them inline. Pair with `<%~` for critical CSS.   |
 | `data_uri(logicalPath)`         | Return a `data:` URI (MIME inferred; SVG URL-encoded, others base64). Pair with `<%~` to inline a small LCP image. |
 | `manifest`                      | The full asset manifest object.                                                                                    |
+| `siteUrl`                       | The `siteUrl` option. `hreflang` links need full addresses: `absoluteUrl(getLocalizedUrl(currentPage, l), siteUrl)`. |
 | `getLocalizedUrl(path, locale)` | Localized URL for the current page in another locale (hreflang).                                                   |
 | `getRouteUrl(key, locale?)`     | URL for a route by key.                                                                                            |
 | `isCurrentLocale(locale)`       | `true` when rendering for `locale`.                                                                                |
@@ -174,7 +175,7 @@ All options have sensible defaults:
 | `devOutputDir` | `".tmp"` | Dev mode output (cleaned on exit). |
 | `defaultLocale` | `"en"` | Must appear in `locales`. |
 | `locales` | `["en", "fr"]` | |
-| `siteUrl` | `"https://example.com"` | Used in sitemaps and `absoluteUrl`. |
+| `siteUrl` | `"https://example.com"` | Used in sitemaps, and available in templates: `absoluteUrl(path, siteUrl)`. |
 | `localesMeta` | `{}` | Per-locale `{ name, rtl }`. |
 | `emitSitemaps` | `true` | |
 | `emit404s` | `true` | |

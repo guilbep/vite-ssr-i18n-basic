@@ -281,6 +281,8 @@ export function multiLocalePlugin(options = {}) {
       }
     },
 
+    siteUrl,
+
     // Eleventy-style URL helpers — now plain functions instead of filters,
     // called as `<%= url('foo') %>`, `<%= absoluteUrl(currentPage, base) %>`.
     locale_url: (p, l) => `/${l}${p.startsWith("/") ? "" : "/"}${p}`,
@@ -782,6 +784,10 @@ export function multiLocalePlugin(options = {}) {
 
   return {
     name: "multi-locale",
+
+    // The site is a set of pages: an unknown URL is a 404. By default, Vite
+    // takes it for a route of a single-page app and answers with index.html.
+    config: ({ appType }) => (appType ? undefined : { appType: "mpa" }),
 
     configResolved(config) {
       // Detect production mode using config.mode

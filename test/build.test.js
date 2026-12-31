@@ -44,7 +44,11 @@ test("demo", { concurrency: true }, async (t) => {
   });
 
   await t.test("links a page to its translations", () => {
-    has(site.read("dist/en/about.html"), 'hreflang="fr" href="/fr/a-propos"');
+    has(
+      site.read("dist/en/about.html"),
+      'hreflang="fr" href="https://example.com/fr/a-propos"',
+      'href="/fr/a-propos"',
+    );
     has(site.read("dist/sitemap-en.xml"), 'hreflang="fr" href="https://example.com/fr/a-propos"');
   });
 
