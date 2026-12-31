@@ -2,13 +2,22 @@
 //
 //   node bench/compare.js <folder> [files] [tool…]
 //
-// Installs the tools in <folder> the first time (needs npm and python3). The
+// Installs the tools in <folder> (needs npm and python3): the latest versions
+// that are at least a week old. The results also go to <folder>/results.json. The
 // site has [files] Markdown pages in English and as many in French, all
 // different, in a plain layout with links to both languages. Syntax
 // highlighting is off everywhere. "First" starts without output or cache;
 // "again" follows it with nothing changed; "edit" with one page changed.
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, globSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  globSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { cpus } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,7 +68,7 @@ const page = (title, body, en, fr, lang) =>
 // the site, `clean` what "first" removes, and `run` the build.
 const tools = {
   "vite-ssr-i18n-basic": {
-    npm: ["vite@8.4.5"],
+    npm: ["vite"],
     pages: (i, l) => `src/pages/page-${i}${l === "fr" ? ".fr" : ""}.md`,
     files: {
       "src/layouts/main.eta": page(
@@ -123,7 +132,7 @@ codeFences = false
     out: "public",
   },
   Eleventy: {
-    npm: ["@11ty/eleventy@3.2.0"],
+    npm: ["@11ty/eleventy"],
     pages: (i, l) => `src/${l}/page-${i}.md`,
     files: {
       "eleventy.config.js": `export default () => ({ markdownTemplateEngine: false, dir: { input: "src", output: "out" } });`,
@@ -143,7 +152,7 @@ codeFences = false
     out: "out",
   },
   Astro: {
-    npm: ["astro@7.5.3"],
+    npm: ["astro"],
     pages: (i, l) => `content/${l}/page-${i}.md`,
     files: {
       "astro.config.mjs": `export default { markdown: { syntaxHighlight: false }, telemetry: false };`,
@@ -169,7 +178,7 @@ ${page("{entry.data.title}", "<Content />", "EN", "FR", "LANG")
     out: "dist",
   },
   VitePress: {
-    npm: ["vitepress@1.6.4"],
+    npm: ["vitepress"],
     pages: (i, l) => `${l}/page-${i}.md`,
     files: {
       ".vitepress/config.js": `const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -211,11 +220,29 @@ export default {
 
 const quiet = { stdio: ["ignore", "ignore", "inherit"] };
 const names = Object.keys(tools).filter((name) => only.length === 0 || only.includes(name));
+
+// Leaves time to find out about a bad release
+const before = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+const PYTHON_TOOLS = ["zensical", "hugo"];
 if (names.some((name) => !tools[name].npm) && !existsSync(pip)) {
   mkdirSync(root, { recursive: true });
+  const run = (...args) => execFileSync(join(pip, "python"), ["-m", "pip", ...args], quiet);
   execFileSync("python3", ["-m", "venv", join(root, "python")], quiet);
-  execFileSync(join(pip, "pip"), ["install", "-q", "zensical==0.1.8", "hugo==0.172.1"], quiet);
+  run("install", "-q", "--upgrade", "pip>=26"); // for --uploaded-prior-to
+  run("install", "-q", "--uploaded-prior-to", before, ...PYTHON_TOOLS);
 }
+
+const versionOf = (name) => {
+  const tool = tools[name];
+  if (tool.npm) {
+    const from = name === "vite-ssr-i18n-basic" ? name : tool.npm[0];
+    const file = join(root, name, "node_modules", from, "package.json");
+    return JSON.parse(readFileSync(file, "utf8")).version;
+  }
+  const args = ["-m", "pip", "show", name.toLowerCase()];
+  const info = execFileSync(join(pip, "python"), args, { encoding: "utf8" });
+  return /^Version: (.*)$/m.exec(info)[1];
+};
 
 const prepare = (name) => {
   const tool = tools[name];
@@ -232,7 +259,10 @@ const prepare = (name) => {
   if (tool.npm) {
     const packages = name === "vite-ssr-i18n-basic" ? [...tool.npm, plugin] : tool.npm;
     const flags = ["--no-audit", "--no-fund", "--install-links"];
-    execFileSync("npm", ["install", ...flags, ...packages], { cwd: dir, ...quiet });
+    execFileSync("npm", ["install", ...flags, `--before=${before}`, ...packages], {
+      cwd: dir,
+      ...quiet,
+    });
   }
   for (const [file, content] of Object.entries(tool.files)) write(file, content);
   for (let i = 0; i < files; i++) {
@@ -241,10 +271,19 @@ const prepare = (name) => {
   return dir;
 };
 
-console.log(`${files * 2} pages, ${cpus().length} × ${cpus()[0].model}, Node ${process.version}`);
+const results = {
+  date: new Date().toISOString(),
+  pages: files * 2,
+  cores: cpus().length,
+  cpu: cpus()[0].model,
+  node: process.version,
+  tools: [],
+};
+console.log(`${results.pages} pages, ${results.cores} × ${results.cpu}, Node ${results.node}`);
 console.log(`Seconds, best of ${RUNS}\n`);
-console.log("| | First | Again | Edit | Pages |\n|---|--:|--:|--:|--:|");
-const measure = (label, name, env = {}) => {
+console.log("| | First | Again | Edit |\n|---|--:|--:|--:|");
+
+const measure = (name, env = {}) => {
   const tool = tools[name];
   const dir = join(root, name);
   const best = { first: Infinity, again: Infinity, edit: Infinity };
@@ -255,9 +294,10 @@ const measure = (label, name, env = {}) => {
       cwd: dir,
       env: { ...process.env, ASTRO_TELEMETRY_DISABLED: "1", ...env },
       maxBuffer: 1 << 28,
+      timeout: 5 * 60 * 1000,
     });
     const seconds = (performance.now() - start) / 1000;
-    if (status !== 0) throw new Error(`${name} failed:\n${String(stdout).slice(-2000)}${stderr}`);
+    if (status !== 0) throw new Error(`${String(stdout).slice(-2000)}${stderr}`);
     best[kind] = Math.min(best[kind], seconds);
   };
   for (let run = 0; run < RUNS; run++) {
@@ -268,13 +308,27 @@ const measure = (label, name, env = {}) => {
     build("edit");
   }
   const pages = globSync("**/page-*{.html,/index.html}", { cwd: join(dir, tool.out) }).length;
-  const cells = Object.values(best).map((seconds) => seconds.toFixed(2));
-  console.log(`| ${label} | ${cells.join(" | ")} | ${pages} |`);
+  if (pages !== results.pages) throw new Error(`made ${pages} pages`);
+  return best;
+};
+
+// A new version may need other settings: the other tools are still compared
+const attempt = (label, name, env) => {
+  const row = { name: label, version: "", ours: name === "vite-ssr-i18n-basic" };
+  try {
+    if (!env) prepare(name);
+    row.version = versionOf(name);
+    Object.assign(row, measure(name, env));
+  } catch (err) {
+    console.error(`${label} failed: ${err.message}`);
+    if (row.ours) process.exitCode = 1;
+  }
+  const cells = ["first", "again", "edit"].map((kind) => row[kind]?.toFixed(2) ?? "failed");
+  console.log(`| ${label} ${row.version} | ${cells.join(" | ")} |`);
+  results.tools.push(row);
 };
 for (const name of names) {
-  prepare(name);
-  measure(name, name);
-  if (name === "vite-ssr-i18n-basic") {
-    measure(`${name}, \`incremental\``, name, { INCREMENTAL: "1" });
-  }
+  attempt(name, name);
+  if (name === "vite-ssr-i18n-basic") attempt(`${name}, incremental`, name, { INCREMENTAL: "1" });
 }
+writeFileSync(join(root, "results.json"), JSON.stringify(results));

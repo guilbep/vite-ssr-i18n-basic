@@ -1,0 +1,76 @@
+name: Benchmark
+
+# Times the same site with this plugin and other generators, each in its latest
+# version, and puts the results on the `benchmarks` branch, where the README
+# takes them from. Main gets no commits.
+
+on:
+  schedule:
+    - cron: '17 3 * * 0' # Sunday, 03:17 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['bench/**', '.github/workflows/benchmark.yml']
+  pull_request: # to see that it works: nothing is published
+    paths: ['bench/**', '.github/workflows/benchmark.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Runs the latest code of others, so it can only read this repository
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      results: ${{ steps.compare.outputs.results }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+
+      - name: Compare
+        id: compare
+        run: |
+          node bench/compare.js "$RUNNER_TEMP/compare" 1000 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "results=$(cat "$RUNNER_TEMP/compare/results.json")" >> "$GITHUB_OUTPUT"
+
+  # May write, so it runs nothing but this repository's own code
+  publish:
+    needs: measure
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish to the benchmarks branch
+        env:
+          RESULTS: ${{ needs.measure.outputs.results }}
+        run: |
+          out="$RUNNER_TEMP/benchmarks"
+          if git ls-remote --exit-code --heads origin benchmarks > /dev/null; then
+            git fetch --depth=1 origin benchmarks
+            git worktree add --detach "$out" FETCH_HEAD
+          else
+            git worktree add --detach "$out"
+            git -C "$out" checkout --orphan benchmarks
+            git -C "$out" rm -rfq .
+          fi
+          node bench/render.js "$out"
+          cd "$out"
+          git add .
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Benchmark of $(date -u +%F)"
+          git push origin HEAD:refs/heads/benchmarks
