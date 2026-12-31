@@ -197,14 +197,11 @@ export class PageRenderer {
       }
       if (!this.isProduction) console.log(`  ✓ ${routePath} → ${filePath}`);
     } catch (err) {
-      // A production build must not ship with a page silently missing; the
-      // dev server keeps running so the author can fix the template.
-      if (this.isProduction) {
-        throw new Error(`Error rendering ${routePath}: ${err.message}`, {
-          cause: err,
-        });
-      }
-      console.error(`  ✗ Error rendering ${routePath}:`, err.message);
+      // Stops a build; the dev server shows it instead of the page
+      const error = new Error(`Error rendering ${routePath}: ${err.message}`, { cause: err });
+      error.id = join(this.pagesDir, relTemplate); // where Vite's overlay links to
+      error.plugin = "multi-locale";
+      throw error;
     }
     return filePath;
   }

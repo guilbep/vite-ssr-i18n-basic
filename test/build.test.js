@@ -131,6 +131,10 @@ const failures = {
     (site) => site.write("routes.config.json", '{ "basePath": {}, "routes": [] }'),
     /basePath has no entry for locale "de"/,
   ],
+  "on translations that are not valid JSON": [
+    (site) => site.write("src/data/de.json", '{ "greeting": '),
+    /de\.json is not valid JSON/,
+  ],
   "on a page without a route": [
     (site) => site.write("src/pages/orphan.eta", "<p>orphan</p>"),
     /No route found for page key "orphan"/,
