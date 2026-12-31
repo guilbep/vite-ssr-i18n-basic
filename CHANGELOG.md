@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- The dev and preview servers serve files with the type of their extension, and non-HTML files as bytes: webmanifests and PDFs under `/<locale>/` no longer come back as `text/html`, nor fonts and webp under `/assets/` as `text/plain` (#25, #26).
+- `/` is no longer a 500 for a single locale on a prefixed `basePath`, a query string no longer defeats route matching in dev, and the files of locales such as `pt-BR` are served (#26).
+
 ## [3.3.0] – 2026-10-02
 
 ### Added
