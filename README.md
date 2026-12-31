@@ -14,13 +14,22 @@ Designed to be light: the [demo site](./src) ships under 8 KB total transfer per
 
 > **Renamed in 3.0.0**: previously published as `vite-ssr-nunjucks-i18n-basic` (Nunjucks-backed). The 3.x line replaces the templating engine with Eta — see [CHANGELOG](./CHANGELOG.md) for the migration guide.
 
-## Install
+## Quick start
 
 ```bash
-npm install vite-ssr-i18n-basic
+npx vite-ssr-i18n-basic my-site
+cd my-site
+npm install
+npm run dev
 ```
 
-## Quick start
+You get a small site in English and French: a layout, a page made from a template, one in Markdown, and a language menu. `npm run build` writes it to `dist/`.
+
+### In an existing project
+
+```bash
+npm install -D vite vite-ssr-i18n-basic
+```
 
 `vite.config.js`:
 
@@ -35,23 +44,11 @@ export default defineConfig({
       defaultLocale: "en",
       siteUrl: "https://example.com",
     }),
-    // Vite needs an entry; this gives it one and discards the output.
-    {
-      name: "virtual-entry",
-      resolveId(id) { if (id === "virtual:static-site") return id; },
-      load(id) { if (id === "virtual:static-site") return ""; },
-    },
   ],
-  publicDir: "public",
-  build: {
-    outDir: "dist",
-    emptyOutDir: false,
-    rollupOptions: { input: "virtual:static-site", output: { entryFileNames: ".vite/[name].js" } },
-  },
 });
 ```
 
-Then `npm run build` and the plugin emits `dist/en/`, `dist/fr/`, sitemaps, etc.
+Vite needs no other settings. If you set `build.rollupOptions.input` or have an `index.html` at the root, Vite builds that too, and `build.emptyOutDir` must then be `false`.
 
 ## Required directory layout
 

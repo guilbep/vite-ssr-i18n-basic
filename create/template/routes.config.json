@@ -1,0 +1,15 @@
+{
+  "basePath": { "en": "/en", "fr": "/fr" },
+  "routes": [
+    {
+      "key": "index",
+      "path": "/",
+      "title": { "en": "Home", "fr": "Accueil" }
+    },
+    {
+      "key": "about",
+      "path": { "en": "/about", "fr": "/a-propos" },
+      "title": { "en": "About", "fr": "À propos" }
+    }
+  ]
+}

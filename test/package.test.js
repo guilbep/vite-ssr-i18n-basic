@@ -7,7 +7,8 @@ test("the npm package has all of the plugin and nothing else", () => {
   const [{ files }] = JSON.parse(
     execSync("npm pack --dry-run --json --ignore-scripts", { encoding: "utf8" }),
   );
-  const plugin = readdirSync("plugins", { recursive: true, withFileTypes: true })
+  const plugin = ["plugins", "create"]
+    .flatMap((dir) => readdirSync(dir, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())
     .map((entry) => `${entry.parentPath}/${entry.name}`.replaceAll("\\", "/"));
   assert.deepEqual(

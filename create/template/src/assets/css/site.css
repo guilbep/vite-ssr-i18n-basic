@@ -1,0 +1,38 @@
+:root {
+  color-scheme: light dark;
+  --text: light-dark(#1f2328, #e6edf3);
+  --back: light-dark(#ffffff, #0d1117);
+  --link: light-dark(#0550ae, #79c0ff);
+}
+
+body {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1rem;
+  background: var(--back);
+  color: var(--text);
+  font:
+    1.125rem/1.6 system-ui,
+    sans-serif;
+}
+
+a {
+  color: var(--link);
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+nav a {
+  display: inline-block;
+  padding: 0.5rem 0.75rem;
+}
+
+nav a[aria-current] {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}

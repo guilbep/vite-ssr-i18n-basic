@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Added
 
+- `npx vite-ssr-i18n-basic my-site` makes a new site in two languages, ready to run.
+- The plugin gives Vite the settings it needs: `vite.config.js` no longer has to have an empty entry, `emptyOutDir: false` and `publicDir`. A configuration that sets `build.rollupOptions.input` works as before.
 - A production build lists missing translations and links to pages or files that do not exist. `checks: "error"` makes it fail on them, `checks: false` turns this off.
 - Templates can use `siteUrl`. Search engines only accept `hreflang` links with full addresses: `absoluteUrl(getLocalizedUrl(currentPage, l), siteUrl)`.
 - `incremental: true` makes a production build skip the pages whose source, layouts, translations, routes and assets are the same as when it last wrote them: 2,000 unchanged pages take 0.3 s. Off by default: a template that shows the date, or reads files on its own, would keep its old output.
