@@ -447,6 +447,21 @@ export function multiLocalePlugin(options = {}) {
         if (isSource(file)) handler(relative(process.cwd(), file));
       });
 
+    // Routes decide where every page goes. A file that is invalid while being
+    // edited keeps the last pages.
+    const routesFile = resolve("routes.config.json");
+    watcher.add(routesFile);
+    watcher.on("change", async (file) => {
+      if (resolve(file) !== routesFile) return;
+      console.log("📝 Routes changed: routes.config.json");
+      try {
+        await generatePages();
+        server.ws.send({ type: "full-reload" });
+      } catch (err) {
+        console.error(`  ✗ ${err.message}`);
+      }
+    });
+
     onSource("change", async (path) => {
       if (!isStale(path)) return;
 

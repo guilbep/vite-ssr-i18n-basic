@@ -120,10 +120,12 @@ jobs:
           expect "new stylesheet" "test -f .tmp/assets/styles/new.css"
           echo '# Added' > src/pages/added.md
           expect "new page" "grep -q Added .tmp/de/added.html"
+          sed -i 's#"path": "/"#"path": "/start"#' routes.config.json
+          expect "route change" "test -f .tmp/de/start.html && test ! -e .tmp/de/index.html"
           rm src/pages/added.md
-          expect "deleted page" "grep -q 'deleted: src/pages/added.md' $RUNNER_TEMP/server.log"
+          expect "deleted page" "test ! -e .tmp/de/added.html"
           stop
-          git checkout -- src
+          git checkout -- src routes.config.json
           rm -r src/assets
       - name: Dev and preview servers send the right status, type and bytes
         run: |
