@@ -26,6 +26,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Unit tests
+        run: node --test "test/*.test.js"
+
       - name: Build the bundled demo
         run: npm run build
 
@@ -122,6 +125,64 @@ jobs:
           stop
           git checkout -- src
           rm -r src/assets
+      - name: Dev and preview servers send the right status, type and bytes
+        run: |
+          set -e
+          vite=$PWD/node_modules/.bin/vite
+          head -c 300 /dev/urandom > $RUNNER_TEMP/sample.bin
+          start() {
+            $vite "$@" --port 5199 --strictPort > $RUNNER_TEMP/server.log 2>&1 &
+            pid=$!
+            for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:5199/$home/ && return; sleep 0.5; done
+            cat $RUNNER_TEMP/server.log; exit 1
+          }
+          stop() { kill $pid; wait $pid 2>/dev/null || true; }
+          expect() {
+            got=$(curl -s -o $RUNNER_TEMP/body -w '%{http_code} %{content_type}' "http://localhost:5199$1")
+            [ "$got" = "$2" ] || { echo "::error::$1: expected '$2', got '$got'"; stop; exit 1; }
+          }
+          for mode in dev preview; do
+            home=en; start $mode
+            out=dist; [ $mode = dev ] && out=.tmp
+            mkdir -p $out/assets
+            cp $RUNNER_TEMP/sample.bin $out/en/sample.pdf
+            cp $RUNNER_TEMP/sample.bin $out/assets/sample.woff2
+            expect '/en/?q=1' '200 text/html'
+            expect '/en/about?q=1' '200 text/html'
+            expect /en/about.html '200 text/html'
+            expect /en/site.webmanifest '200 application/manifest+json'
+            expect /en/sample.pdf '200 application/pdf'
+            cmp $RUNNER_TEMP/body $RUNNER_TEMP/sample.bin
+            expect /assets/sample.woff2 '200 font/woff2'
+            stop
+          done
+          rm dist/en/sample.pdf dist/assets/sample.woff2
+          # A single locale on a prefixed basePath has no page at /
+          cd test/fixtures/single-locale
+          home=de; start dev
+          expect / '404 '
+          stop
+      - name: Relative links resolve from the page's folder, with and without a basePath
+        working-directory: test/fixtures/single-locale
+        run: |
+          set -e
+          check() {
+            for link in "$@"; do
+              grep -qF "$link" $page || { echo "::error::$page has no $link"; cat $page; exit 1; }
+            done
+          }
+          page=dist/de/frontend/setup.html
+          check 'src="/de/frontend/img/branch.svg"' 'href="/de/guide"' 'href="/de/frontend/more"' 'href="/de/frontend/more.html#top"'
+          test -f dist/de/frontend/img/branch.svg
+          cp routes.config.json routes.config.json.bak
+          sed -i 's#"de": "/de"#"de": ""#' routes.config.json
+          npx vite build
+          page=dist/frontend/setup.html
+          check 'src="/frontend/img/branch.svg"' 'href="/guide"' 'href="/frontend/more"' 'href="/frontend/more.html#top"'
+          page=dist/guide.html
+          check 'src="/img/dot.svg"' 'href="/more.html#details"'
+          mv routes.config.json.bak routes.config.json
+          rm -r dist
 
       - name: Single-locale fixture fails the build without a usable routes.config.json
         working-directory: test/fixtures/single-locale

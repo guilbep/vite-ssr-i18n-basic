@@ -11,8 +11,8 @@ import {
   unlinkSync,
 } from "fs";
 import { parse } from "path";
-import { glob } from "glob";
 import { generateHash } from "./locale-utils.js";
+import { listFiles } from "./files.js";
 
 // Image file extensions supported for optimization
 export const OPTIMIZABLE_IMAGE_EXTENSIONS = [
@@ -39,7 +39,7 @@ const COPYABLE_IMAGE_EXTENSIONS = [
 ];
 
 /**
- * AssetProcessor - A flexible asset processing utility using glob patterns
+ * AssetProcessor - Processes the files under <srcDir>/assets
  * - Incremental: caches image hashes & outputs; skips unchanged work
  * - CSS/JS minification and cache-busting hashes in production
  * - Image optimization with WebP generation via sharp (in production)
@@ -53,21 +53,6 @@ export class AssetProcessor {
     this.isProduction = false;
     this.assetHashes = {};
     this.manifest = {};
-    this.patterns = {
-      css:
-        options.cssPattern || join(this.srcDir, "assets", "css", "**", "*.css"),
-      js: options.jsPattern || join(this.srcDir, "assets", "js", "**", "*.js"),
-      images:
-        options.imagePattern ||
-        join(
-          this.srcDir,
-          "assets",
-          "images",
-          "**",
-          `*.{${OPTIMIZABLE_IMAGE_EXTENSIONS.map((ext) => ext.slice(1)).join(",")}}`,
-        ),
-    };
-
     this.cacheFile =
       options.cacheFile || join(this.outputDir, ".asset-cache.json");
     this.cache = this.#loadCache();
@@ -83,6 +68,13 @@ export class AssetProcessor {
   getManifest() {
     return this.manifest;
   }
+
+  // Paths of the files in <srcDir>/assets/<folder>, at any depth
+  #assetFiles(folder, extensions) {
+    const dir = join(this.srcDir, "assets", folder);
+    return listFiles(dir, extensions).map((rel) => join(dir, rel));
+  }
+
   // ---------- Cache helpers ----------
   #loadCache() {
     try {
@@ -375,7 +367,9 @@ export class AssetProcessor {
           webpPath: basename(webpPath),
         };
       } else if (ext === ".webp") {
-        optimizedBuffer = await (await import("sharp"))
+        optimizedBuffer = await (
+          await import("sharp")
+        )
           .default(originalBuffer)
           .webp({ quality: 75, effort: 6, lossless: false })
           .toBuffer();
@@ -480,11 +474,9 @@ export class AssetProcessor {
     const cssDir = join(assetsDir, "styles");
     if (!existsSync(cssDir)) mkdirSync(cssDir, { recursive: true });
 
-    const cssFiles = await glob(this.patterns.css);
+    const cssFiles = this.#assetFiles("css", [".css"]);
     if (cssFiles.length === 0) {
-      console.log(
-        `  ℹ️  No CSS files found matching pattern: ${this.patterns.css}`,
-      );
+      console.log(`  ℹ️  No CSS files found in assets/css`);
       return;
     }
 
@@ -574,11 +566,9 @@ export class AssetProcessor {
     const jsDir = join(assetsDir, "js");
     if (!existsSync(jsDir)) mkdirSync(jsDir, { recursive: true });
 
-    const jsFiles = await glob(this.patterns.js);
+    const jsFiles = this.#assetFiles("js", [".js"]);
     if (jsFiles.length === 0) {
-      console.log(
-        `  ℹ️  No JS files found matching pattern: ${this.patterns.js}`,
-      );
+      console.log(`  ℹ️  No JS files found in assets/js`);
       return;
     }
 
@@ -640,11 +630,9 @@ export class AssetProcessor {
     const imgDir = join(assetsDir, "images");
     if (!existsSync(imgDir)) mkdirSync(imgDir, { recursive: true });
 
-    const imageFiles = await glob(this.patterns.images);
+    const imageFiles = this.#assetFiles("images", OPTIMIZABLE_IMAGE_EXTENSIONS);
     if (imageFiles.length === 0) {
-      console.log(
-        `  ℹ️  No image files found matching pattern: ${this.patterns.images}`,
-      );
+      console.log(`  ℹ️  No image files found in assets/images`);
       return;
     }
 
@@ -732,9 +720,7 @@ export class AssetProcessor {
     const mdDir = join(assetsDir, "markdown");
     if (!existsSync(mdDir)) mkdirSync(mdDir, { recursive: true });
 
-    const mdFiles = await glob(
-      join(this.srcDir, "assets", "markdown", "**", "*.md"),
-    );
+    const mdFiles = this.#assetFiles("markdown", [".md"]);
     if (mdFiles.length === 0) {
       console.log(
         `  ℹ️  No markdown files found in assets/markdown directory.`,

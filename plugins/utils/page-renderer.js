@@ -1,6 +1,6 @@
 import { writeFileSync, mkdirSync, existsSync, statSync } from "fs";
 import { join, dirname } from "path";
-import { minify } from "html-minifier-terser";
+import { minifyHtml } from "./minify-html.js";
 import {
   getRoutePath,
   getPageKey,
@@ -202,23 +202,12 @@ export class PageRenderer {
         locale,
         routesConfig,
         this.linkRewrite,
+        pageKey,
       );
 
       // Minify HTML in production
       if (this.isProduction && this.minifyHtml) {
-        html = await minify(html, {
-          removeComments: true,
-          removeRedundantAttributes: true,
-          removeScriptTypeAttributes: true,
-          removeStyleLinkTypeAttributes: true,
-          sortClassName: true,
-          useShortDoctype: true,
-          collapseWhitespace: true,
-          conservativeCollapse: true,
-          preserveLineBreaks: false,
-          minifyCSS: true,
-          minifyJS: true,
-        });
+        html = minifyHtml(html);
       }
 
       // Create output directory structure based on route path

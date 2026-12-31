@@ -174,10 +174,10 @@ All options have sensible defaults:
 | `emitSitemaps` | `true` | |
 | `emit404s` | `true` | |
 | `emitWebmanifest` | `true` | Set to `false` to skip per-locale `site.webmanifest` generation. |
-| `linkRewrite` | `"safety-net"` | `"off"` disables. |
+| `linkRewrite` | `"safety-net"` | Turns page keys in `href` into that page's route, and resolves other relative `href`/`src` against the page's folder under `basePath`. `"off"` disables. |
 | `emitRootRedirect` | `locales.length > 1` | Root `index.html` that redirects to the visitor's language. Off by default for a single locale, so a page routed to `/` is not overwritten. |
 | `markdown` | `{}` | `.md` pages: `{ layout, eta, extensions }`. See [Markdown pages](#markdown-pages). |
-| `minifyHtml` | `true` | Minify every emitted HTML file (pages, 404s, root redirect) in production with `html-minifier-terser`. On large sites this dominates build time; `false` skips it. |
+| `minifyHtml` | `true` | Minify every emitted HTML file (pages, 404s, root redirect) in production: comments are removed and whitespace collapsed. Attributes, inline scripts and styles, and elements such as `<pre>` are left as written. `false` skips it. |
 | `copyPublic` | `true` | |
 
 ## Markdown pages

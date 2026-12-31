@@ -1,7 +1,7 @@
 import { writeFileSync } from "fs";
 import { join } from "path";
 import { fileURLToPath } from "url";
-import { minify } from "html-minifier-terser";
+import { minifyHtml } from "../utils/minify-html.js";
 import { Eta } from "eta";
 import { getRoutePath } from "../utils/locale-utils.js";
 
@@ -54,19 +54,7 @@ export class RootRedirectGenerator {
 
     // Minify root index in production
     if (this.isProduction && this.minifyHtml) {
-      rootIndex = await minify(rootIndex, {
-        removeComments: true,
-        removeRedundantAttributes: true,
-        removeScriptTypeAttributes: true,
-        removeStyleLinkTypeAttributes: true,
-        sortClassName: true,
-        useShortDoctype: true,
-        collapseWhitespace: true,
-        conservativeCollapse: true,
-        preserveLineBreaks: false,
-        minifyCSS: true,
-        minifyJS: true,
-      });
+      rootIndex = minifyHtml(rootIndex);
     }
 
     writeFileSync(join(this.outputDir, "index.html"), rootIndex);
