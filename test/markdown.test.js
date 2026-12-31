@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
 import {
@@ -82,35 +82,6 @@ test("frontmatter", () => {
   assert.deepEqual(read("# only a comment").frontmatter, {});
   assert.equal(read("title: A").body, "body");
   assert.throws(() => read("a: [b"));
-});
-
-test("a large site is parsed on several cores, with the same result", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "markdown-"));
-  t.after(() => rmSync(dir, { recursive: true }));
-  const eta = { render: (_layout, { body }) => body };
-  const files = Array.from({ length: 80 }, (_, i) => {
-    const file = join(dir, `page-${i}.md`);
-    const text = `\n\n## Same\n\n${`Text **${i}**, [link](other.md#a). `.repeat(700)}`;
-    writeFileSync(file, `---\ntitle: Page ${i}\n---\n# Page ${i}${text}${text}`);
-    return file;
-  });
-  const render = async (parallel) => {
-    const renderer = new MarkdownRenderer();
-    renderer.openCache(join(dir, "none.json"));
-    if (parallel) renderer.parseAhead(files);
-    const waited = files.filter((file) => renderer.ready(file)).length;
-    const pages = [];
-    for (const file of files) {
-      await renderer.ready(file);
-      pages.push(renderer.render(file, { page: {} }, eta));
-    }
-    return [waited, pages];
-  };
-  const [, alone] = await render(false);
-  const [waited, parallel] = await render(true);
-  assert.equal(waited, availableParallelism() > 1 ? files.length : 0);
-  assert.deepEqual(parallel, alone);
-  assert.match(alone[7], /id="same-1"[^]*href="other\.html#a"/);
 });
 
 test("a Markdown source is parsed once until it, or the parser, changes", (t) => {

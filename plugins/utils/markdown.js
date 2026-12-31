@@ -3,21 +3,13 @@
 // on pagesDir reloads them like `.eta` pages.
 import { readFileSync } from "fs";
 import { createRequire } from "module";
-import { availableParallelism } from "os";
 import { fileURLToPath } from "url";
-import { Worker } from "worker_threads";
 import { Marked } from "marked";
 import { contentKey, TextCache } from "./cache.js";
 
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
 const require = createRequire(import.meta.url);
-
-// Characters of Markdown from which starting workers pays off: about 0.2 s of
-// parsing
-const PARALLEL_SIZE = 1_500_000;
-const MAX_WORKERS = 4;
-const CHUNK = 32; // pages
 
 // A line `key: some text` which YAML reads as just that. Anything it could
 // read otherwise (quotes, numbers, `: `, ` #`, …) is not plain.
@@ -67,7 +59,7 @@ export class MarkdownRenderer {
     this.etaPass = options.etaPass; // Eta instance for that pass
     this.ids = new Set(); // heading ids already used on the current page
     this.cache = null; // TextCache of a production build
-    this.ahead = new Map(); // file => what parseAhead() read and asked for
+    this.ahead = new Map(); // file => what readAhead() read
     this.page = {}; // last file read, and what was parsed from it
 
     const ids = this.ids;
@@ -117,56 +109,27 @@ export class MarkdownRenderer {
     this.cache = new TextCache(file, contentKey(code.join("")));
   }
 
-  // Parse the pages of a large site on several cores, those that are not in the
-  // cache yet. `take` then waits for a page's result.
-  parseAhead(files) {
+  // Read these files before their pages are rendered. Returns how many
+  // characters of Markdown they have, or 0 when workers cannot parse them.
+  readAhead(files) {
     this.ahead.clear();
-    const cores = availableParallelism();
-    if (!this.cache || this.eta || cores < 2) return;
-    const todo = [];
+    if (!this.cache || this.eta) return 0;
     let size = 0;
-    for (const file of new Set(files)) {
+    for (const file of files) {
+      if (this.ahead.has(file)) continue;
       const raw = readFileSync(file, "utf8");
       const page = { raw, ...parseFrontmatter(raw) };
+      page.key = contentKey(page.body);
       this.ahead.set(file, page);
-      if (page.frontmatter.eta || this.cache.has(page.body)) continue;
-      todo.push(page);
       size += page.body.length;
     }
-    if (size < PARALLEL_SIZE) return;
-
-    const chunks = [];
-    for (let i = 0; i < todo.length; i += CHUNK) {
-      const { promise, resolve, reject } = Promise.withResolvers();
-      promise.catch(() => {}); // reported by the page that waits for it
-      const pages = todo.slice(i, i + CHUNK);
-      for (const page of pages) page.parsed = promise;
-      chunks.push({ pages, resolve, reject });
-    }
-    const queue = chunks.values();
-    for (let n = Math.min(cores - 1, MAX_WORKERS, chunks.length); n > 0; n--) {
-      const worker = new Worker(new URL("./markdown-worker.js", import.meta.url));
-      let chunk;
-      const next = () => {
-        chunk = queue.next().value;
-        if (chunk) worker.postMessage(chunk.pages.map((page) => page.body));
-        else worker.terminate();
-      };
-      worker.on("message", (contents) => {
-        chunk.pages.forEach((page, i) => this.cache.set(page.body, contents[i]));
-        chunk.resolve();
-        next();
-      });
-      worker.on("error", (err) => {
-        chunk?.reject(err);
-        for (const { reject } of queue) reject(err);
-      });
-      next();
-    }
+    return size;
   }
 
-  ready(file) {
-    return this.ahead.get(file)?.parsed;
+  // The pages among these files whose `body` is still to be parsed
+  unparsed(files) {
+    const pages = [...new Set(files)].map((file) => this.ahead.get(file)).filter(Boolean);
+    return pages.filter((page) => !page.frontmatter.eta && !this.cache.has(page.key));
   }
 
   parse(source) {
@@ -182,12 +145,13 @@ export class MarkdownRenderer {
     const ahead = this.ahead.get(file);
     const raw = ahead?.raw ?? readFileSync(file, "utf8");
     if (raw !== this.page.raw) this.page = ahead ?? { raw, ...parseFrontmatter(raw) };
-    const { frontmatter, body } = this.page;
+    const { frontmatter, body, key } = this.page;
     const source = (frontmatter.eta ?? this.eta) ? this.etaPass.renderString(body, data) : body;
     if (source !== this.page.source) {
       const parse = () => this.parse(source);
       this.page.source = source;
-      this.page.content = this.cache ? this.cache.get(source, parse) : parse();
+      const sourceKey = () => (source === body && key) || contentKey(source);
+      this.page.content = this.cache ? this.cache.get(sourceKey(), parse) : parse();
     }
     const { content } = this.page;
     const h1 = source.match(/^#\s+(.+)$/m);

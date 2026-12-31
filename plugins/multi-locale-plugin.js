@@ -27,12 +27,16 @@ import {
   rmSync,
   copyFileSync,
 } from "fs";
+import { availableParallelism } from "os";
+import { setImmediate } from "timers/promises";
 import { fileURLToPath } from "url";
 import { Eta } from "eta";
 
 // Import refactored modules
 import { AssetProcessor, OPTIMIZABLE_IMAGE_EXTENSIONS } from "./utils/asset-processor.js";
+import { JOBS } from "./utils/page-jobs.js";
 import { PageRenderer } from "./utils/page-renderer.js";
+import { WorkerPool } from "./utils/worker-pool.js";
 import { SitemapGenerator } from "./generators/sitemap-generator.js";
 import { NotFoundGenerator } from "./generators/notfound-generator.js";
 import { WebmanifestGenerator } from "./generators/webmanifest-generator.js";
@@ -50,8 +54,9 @@ import {
   generateHash,
 } from "./utils/locale-utils.js";
 
-// Pages written at the same time
-const WRITE_BATCH = 64;
+// Characters of Markdown from which starting workers pays off
+const PARALLEL_SIZE = 1_500_000;
+const BATCH = 32; // pages a worker gets at once
 
 const CLIENT_URL = "/@multi-locale/client";
 
@@ -406,16 +411,63 @@ export function multiLocalePlugin(options = {}) {
     writeFileSync(listFile, JSON.stringify(emitted));
   }
 
-  // A page is rendered as soon as renderOne is called; what is awaited, a batch
-  // at a time, is the writing of the files.
+  // On a large site, the other cores parse the Markdown, then minify and write
+  // the pages. What is left, the templates, can use anything of the site, so it
+  // is done here.
   async function renderPages(pages) {
     const { markdown } = pageRenderer;
-    const source = (page) => join(pagesDir, page.relTemplate);
-    markdown.parseAhead(pages.map(source).filter((file) => file.endsWith(".md")));
-    for (let i = 0; i < pages.length; i += WRITE_BATCH) {
-      const batch = pages.slice(i, i + WRITE_BATCH);
-      await Promise.all(batch.map((page) => markdown.ready(source(page))));
-      await Promise.all(batch.map((page) => pageRenderer.renderOne(page)));
+    const sources = (batch) =>
+      batch.map((page) => join(pagesDir, page.relTemplate)).filter((file) => file.endsWith(".md"));
+    const large = markdown.readAhead(sources(pages)) >= PARALLEL_SIZE;
+    if (!large || availableParallelism() < 2) {
+      for (const page of pages) await pageRenderer.renderOne(page);
+      return;
+    }
+
+    const pool = new WorkerPool();
+    try {
+      const run = (job, input) => pool.run(job, input);
+      const ready = []; // batches of which the Markdown is parsed
+      const parsing = new Set();
+      for (let i = 0; i < pages.length; i += BATCH) {
+        const batch = pages.slice(i, i + BATCH);
+        const todo = markdown.unparsed(sources(batch));
+        if (todo.length === 0) {
+          ready.push(batch);
+          continue;
+        }
+        const parsed = run(
+          "parse",
+          todo.map((page) => page.body),
+        ).then((contents) => {
+          contents?.forEach((content, n) => markdown.cache.set(todo[n].key, content));
+          parsing.delete(parsed);
+          ready.push(batch);
+        });
+        parsed.catch(() => {}); // seen below, by the race
+        parsing.add(parsed);
+      }
+      const written = [];
+      while (ready.length > 0 || parsing.size > 0) {
+        await setImmediate(); // lets in what the workers have sent
+        if (pool.error) throw pool.error;
+        // Nothing to render yet: parse some here, which rendering does
+        if (ready.length === 0) pool.take("parse")?.resolve();
+        if (ready.length === 0) await Promise.race(parsing);
+        const batch = ready.shift();
+        if (!batch) continue;
+        const htmls = batch.map((page) => pageRenderer.render(page));
+        const done = pageRenderer.write(batch, htmls, run);
+        done.catch(() => {}); // seen below
+        written.push(done);
+      }
+      // Help with what the workers have not started
+      for (let job; (job = pool.take("write")); await setImmediate()) {
+        job.resolve(JOBS.write(job.input));
+      }
+      await Promise.all(written);
+    } finally {
+      await pool.close();
     }
   }
 

@@ -263,3 +263,49 @@ test("a page with empty frontmatter builds", async (t) => {
   await built(site);
   has(site.read("dist/de/empty.html"), "Empty</h1>");
 });
+
+test("a large site is built on several cores, with the same result", async (t) => {
+  // Over the 1.5 MB of Markdown from which workers are used
+  const text = (i) => `Text **${i}**, [link](other.md#a) and \`code\`.\n\n`.repeat(500);
+  const sources = Array.from({ length: 80 }, (_, i) => [
+    `page-${i}`,
+    `---\ntitle: Page ${i}\n---\n# Page ${i}\n\n## Same\n\n## Same\n\n${text(i)}`,
+  ]);
+  const large = createSite(t, "demo");
+  for (const [name, source] of sources) large.write(`src/pages/${name}.md`, source);
+  const small = createSite(t, "demo");
+  for (const [name, source] of sources.slice(0, 3)) small.write(`src/pages/${name}.md`, source);
+  await Promise.all([built(large), built(small)]);
+
+  for (const [name] of sources) assert.ok(large.exists(`dist/en/${name}.html`), name);
+  for (const [name] of sources.slice(0, 3)) {
+    for (const locale of ["en", "fr"]) {
+      const file = `dist/${locale}/${name}.html`;
+      assert.equal(large.read(file), small.read(file));
+    }
+  }
+  has(large.read("dist/en/page-79.html"), 'id="same-1"', "<strong>79</strong>");
+
+  await t.test("again, from the cache", async () => {
+    const before = large.read("dist/fr/page-40.html");
+    large.remove("dist/fr/page-40.html");
+    await built(large);
+    assert.equal(large.read("dist/fr/page-40.html"), before);
+  });
+
+  await t.test("names the page that fails", async () => {
+    large.write("src/pages/page-50.md", "---\nlayout: /layouts/missing\n---\n# Broken\n");
+    const { ok, log } = await large.build();
+    assert.ok(!ok);
+    assert.match(log, /Error rendering \/en\/page-50/);
+  });
+
+  await t.test("names the page that cannot be written", async () => {
+    large.write("src/pages/page-50.md", "# Fine\n");
+    large.remove("dist/en/page-60.html");
+    large.write("dist/en/page-60.html/in-the-way", "a folder");
+    const { ok, log } = await large.build();
+    assert.ok(!ok);
+    assert.match(log, /Error rendering \/en\/page-60/);
+  });
+});

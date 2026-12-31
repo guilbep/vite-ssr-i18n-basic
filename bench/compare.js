@@ -258,6 +258,10 @@ const prepare = (name) => {
   write("package.json", `{ "private": true, "type": "module" }`);
   if (tool.npm) {
     const packages = name === "vite-ssr-i18n-basic" ? [...tool.npm, plugin] : tool.npm;
+    // npm keeps the copy it has while the version is the same
+    rmSync(join(dir, "node_modules/vite-ssr-i18n-basic"), { recursive: true, force: true });
+    rmSync(join(dir, "node_modules/.package-lock.json"), { force: true });
+    rmSync(join(dir, "package-lock.json"), { force: true });
     const flags = ["--no-audit", "--no-fund", "--install-links"];
     execFileSync("npm", ["install", ...flags, `--before=${before}`, ...packages], {
       cwd: dir,

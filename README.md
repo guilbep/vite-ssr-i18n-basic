@@ -7,7 +7,7 @@ A Vite plugin that turns [Eta](https://eta.js.org/) templates + locale JSON file
 
 - **i18n without repeating templates:** write a page once, get it in every locale.
 - **Markdown inside your templates:** `.md` files render straight into an Eta layout.
-- **Fast:** 2,000 Markdown pages build in 0.9 s, and in 0.3 s after an edit. See [how it compares](#speed) with Hugo, Eleventy, Astro, VitePress and Zensical.
+- **Fast:** 2,000 Markdown pages build in 0.8 s, and in 0.3 s after an edit. See [how it compares](#speed) with Hugo, Eleventy, Astro, VitePress and Zensical.
 - **Few dependencies:** `eta`, `marked` and `yaml`, none of which has dependencies of its own, plus `sharp` if you want image optimisation.
 
 Designed to be light: the [demo site](./src) ships under 8 KB total transfer per locale.
