@@ -8,7 +8,7 @@ A Vite plugin that turns [Eta](https://eta.js.org/) templates + locale JSON file
 - **i18n without repeating templates:** write a page once, get it in every locale.
 - **Markdown inside your templates:** `.md` files render straight into an Eta layout.
 - **Fast:** 1,000 Markdown files in two locales (2,000 pages) build in 1.6 s, where Eleventy 3.2 takes 2.2 s on the same content and machine. Time it on yours with `npm run bench`.
-- **Few dependencies:** `eta`, `marked` and `js-yaml`, plus `sharp` if you want image optimisation.
+- **Few dependencies:** `eta`, `marked` and `yaml`, none of which has dependencies of its own, plus `sharp` if you want image optimisation.
 
 Designed to be light: the [demo site](./src) ships under 8 KB total transfer per locale.
 
@@ -224,11 +224,27 @@ src/pages/about.fr.eta     # used for /fr/
 
 The locale-specific file wins; otherwise the default is used and the missing locale appears in `alternates` for hreflang.
 
+## Faster builds in CI
+
+Encoded images and parsed Markdown are kept in Vite's [`cacheDir`](https://vite.dev/config/shared-options.html#cachedir), `node_modules/.vite` by default. A machine that starts from scratch gets the benefit by restoring that folder, after `npm ci`, which empties `node_modules`:
+
+```yaml
+- run: npm ci
+- uses: actions/cache@v4
+  with:
+    path: node_modules/.vite
+    key: site-${{ github.run_id }}
+    restore-keys: site-
+- run: npm run build
+```
+
+Deleting the folder is always safe. Markdown is not cached when `markdown.extensions` is set, since an extension can depend on anything.
+
 ## Asset pipeline
 
 - **CSS**: `@import` resolved + concatenated, minified in prod, hashed.
 - **JS**: minified in prod, hashed. Exposed to templates via `<name>Hash` keys in `assetHashes`.
-- **Images** (`png/jpg/jpeg/webp/avif/svg/gif`): in prod, optimized via [sharp](https://sharp.pixelplumbing.com/) (`sharp` is an `optionalDependency` — install if you need image processing) and given a WebP sibling. Cached by content hash for incremental builds.
+- **Images** (`png/jpg/jpeg/webp/avif/svg/gif`): in prod, optimized via [sharp](https://sharp.pixelplumbing.com/) (`sharp` is an `optionalDependency` — install if you need image processing) and given a WebP sibling. Encoded in parallel, and kept between builds.
 
 The mapping logical → physical is exposed as the `manifest` helper.
 

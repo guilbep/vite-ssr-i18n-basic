@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Images are encoded in parallel and kept in Vite's `cacheDir` between builds. 12 photos took 26 s in every build that started without `dist`; on 4 cores they now take 6 s the first time and 0.3 s after that. PNGs are compressed with sharp's effort 7 instead of 10: about the same size in half the time.
+- Parsed Markdown is kept in `cacheDir` too: 2,000 pages build in 0.6 s instead of 1.2 s when most did not change. See "Faster builds in CI" in the README.
+- `yaml` replaces `js-yaml` and its dependency `argparse`.
+
+### Fixed
+
+- A page with an empty frontmatter block failed the build.
+
+### Removed
+
+- The `cacheFile` option of `AssetProcessor`, and the `.tmp/.asset-cache.json` file it named.
+
+### Internal
+
+- CI runs three jobs instead of four, without an npm cache, and the contents of the package are checked by `npm test`.
+
 ## [3.4.0] – 2026-12-31
 
 ### Changed

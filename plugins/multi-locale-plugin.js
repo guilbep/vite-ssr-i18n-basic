@@ -364,14 +364,18 @@ export function multiLocalePlugin(options = {}) {
     }
   }
 
+  // What this site keeps in Vite's cache directory. Sites may share one, so
+  // the names depend on the output directory.
+  const cachePrefix = () =>
+    join(cacheDir, `multi-locale-${generateHash(resolve(currentOutputDir))}`);
+
   // Delete the pages an earlier run emitted that this one did not: removed,
   // renamed or rerouted. Only files the plugin wrote itself are candidates;
   // the list lives in Vite's cache directory, not in the deployed output.
   function removeStalePages(emitted) {
     if (!cacheDir) return;
     const root = resolve(currentOutputDir);
-    // One list per output directory: sites may share a cache directory
-    const listFile = join(cacheDir, `multi-locale-pages-${generateHash(root)}.json`);
+    const listFile = `${cachePrefix()}-pages.json`;
     let previous = [];
     try {
       previous = JSON.parse(readFileSync(listFile, "utf8"));
@@ -437,6 +441,7 @@ export function multiLocalePlugin(options = {}) {
       if (batch.length >= WRITE_BATCH) await flush();
     }
     await flush();
+    pageRenderer.markdown.cache?.save();
     console.log(`  ✓ ${emitted.length} pages`);
 
     // Before the generators below, which may write to the same paths
@@ -813,6 +818,10 @@ export function multiLocalePlugin(options = {}) {
         // Ensure output directory exists and is clean
         if (!existsSync(currentOutputDir)) {
           mkdirSync(currentOutputDir, { recursive: true });
+        }
+        if (isProduction && cacheDir) {
+          assetProcessor.imageCacheDir = `${cachePrefix()}-images`;
+          pageRenderer.markdown.openCache(`${cachePrefix()}-markdown.json`);
         }
         // Process assets for both dev and production
         await assetProcessor.processAssets();

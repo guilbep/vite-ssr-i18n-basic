@@ -199,11 +199,16 @@ export class PageRenderer {
       }
 
       const outputFile = join(this.outputDir, filePath);
-      const outputPath = dirname(outputFile);
-      if (!existsSync(outputPath)) mkdirSync(outputPath, { recursive: true });
       // Everything above is synchronous: callers can render the next page
       // while this one is being written.
-      await writeFile(outputFile, html);
+      try {
+        await writeFile(outputFile, html);
+      } catch (err) {
+        if (err.code !== "ENOENT") throw err;
+        // The first page of its folder
+        mkdirSync(dirname(outputFile), { recursive: true });
+        await writeFile(outputFile, html);
+      }
       if (!this.isProduction) console.log(`  ✓ ${routePath} → ${filePath}`);
     } catch (err) {
       // A production build must not ship with a page silently missing; the
