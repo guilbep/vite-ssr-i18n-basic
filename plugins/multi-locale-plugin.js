@@ -27,6 +27,7 @@ import {
   rmSync,
   copyFileSync,
 } from "fs";
+import { fileURLToPath } from "url";
 import { Eta } from "eta";
 
 // Import refactored modules
@@ -51,6 +52,8 @@ import {
 
 // Pages written at the same time
 const WRITE_BATCH = 64;
+
+const CLIENT_URL = "/@multi-locale/client";
 
 // The watcher's events that make a rebuild
 const EVENT_LABELS = {
@@ -445,14 +448,29 @@ export function multiLocalePlugin(options = {}) {
   // The dev server renders a page when it is asked for: starting, or editing a
   // layout, then takes as long on a large site as on a small one.
   let outdatedPages = new Map();
-  function refreshPage(file) {
-    return enqueue(async () => {
+  async function refreshPage(file) {
+    let error;
+    await enqueue(async () => {
+      if (rebuildError) throw (error = rebuildError);
       const page = outdatedPages.get(file);
       if (!page) return;
+      // Still outdated when this fails: the next request tries again
+      await pageRenderer.renderOne(page).catch((err) => {
+        throw (error = err);
+      });
       outdatedPages.delete(file);
-      await pageRenderer.renderOne(page);
-    });
+    }, false);
+    if (error) {
+      showsError = true;
+      throw error; // Vite answers with its error overlay
+    }
   }
+
+  // What stopped the last rebuild: a routes or data file that is not valid
+  let rebuildError = null;
+  // Whether a browser may be on Vite's error page, which only knows how to
+  // reload
+  let showsError = false;
 
   // Generate all pages for all locales. In development, only find out which
   // there are.
@@ -547,9 +565,9 @@ export function multiLocalePlugin(options = {}) {
   // could write its pages last. A failed one, such as on a JSON file that is
   // invalid while being edited, keeps the last pages and the server running.
   let rebuilds = Promise.resolve();
-  function enqueue(rebuild) {
+  function enqueue(rebuild, logErrors = true) {
     rebuilds = rebuilds.then(rebuild).catch((err) => {
-      console.error(`  ✗ ${err.message}`);
+      if (logErrors) console.error(`  ✗ ${err.message}`);
     });
     return rebuilds;
   }
@@ -569,7 +587,7 @@ export function multiLocalePlugin(options = {}) {
     watcher.add(routesFile);
 
     // After an edit to CSS alone, the browser can replace the stylesheets and
-    // keep the page as it is. False when a page has one of them inline.
+    // keep the page as it is. "inlined" when a page has one of them inline too.
     const readStyles = () => {
       const dir = join(currentOutputDir, "assets/styles");
       return new Map(
@@ -584,7 +602,6 @@ export function multiLocalePlugin(options = {}) {
       await assetProcessor.processAssets();
       const after = readStyles();
       const edited = [...after.keys()].filter((path) => after.get(path) !== before.get(path));
-      if (edited.some((path) => inlined.has(path))) return false;
       const timestamp = Date.now();
       server.ws.send({
         type: "update",
@@ -595,7 +612,7 @@ export function multiLocalePlugin(options = {}) {
           timestamp,
         })),
       });
-      return true;
+      return edited.some((path) => inlined.has(path)) ? "inlined" : "swapped";
     };
 
     // Changes that come together, such as switching to another branch, make
@@ -611,12 +628,32 @@ export function multiLocalePlugin(options = {}) {
         console.log(`${EVENT_LABELS[event]}: ${relative(process.cwd(), file)}`);
       }
       changes = new Map();
-      if (onlyStyles && (await swapStyles())) return;
-      if (files.some((file) => isInside(`${srcDir}/assets`, file))) {
-        await assetProcessor.processAssets();
+      try {
+        await apply(files, onlyStyles);
+        rebuildError = null;
+      } catch (err) {
+        rebuildError = err;
+        showsError = true;
+        const { message, stack, id } = err;
+        server.ws.send({ type: "error", err: { message, stack, id, plugin: "multi-locale" } });
+        throw err;
       }
+    };
+    const apply = async (files, onlyStyles) => {
+      const styles = onlyStyles && !rebuildError ? await swapStyles() : "";
+      if (styles === "swapped") return;
+      const hasAssets = files.some((file) => isInside(`${srcDir}/assets`, file));
+      if (hasAssets && !styles) await assetProcessor.processAssets();
       await generatePages();
-      server.ws.send({ type: "full-reload" });
+      // An asset can change without the pages that use it. For the rest, each
+      // tab finds out by itself what is new: see client/dev-client.js.
+      const isImage = (file) => OPTIMIZABLE_IMAGE_EXTENSIONS.includes(extname(file).toLowerCase());
+      if (showsError || (hasAssets && !styles) || files.some(isImage)) {
+        server.ws.send({ type: "full-reload" });
+      } else {
+        server.ws.send({ type: "custom", event: "multi-locale:update" });
+      }
+      showsError = false;
     };
     const changed = (file, event) => {
       if (changes.size === 0) enqueue(rebuild);
@@ -678,6 +715,9 @@ export function multiLocalePlugin(options = {}) {
 
   async function serve(req, res, next) {
     const urlPath = req.url.split("?")[0];
+    if (urlPath === CLIENT_URL && !isProduction) {
+      return sendFile(res, fileURLToPath(new URL("./client/dev-client.js", import.meta.url)));
+    }
     await rebuilds; // one may be under way: answer with its result
 
     // Serve shared assets from /assets/ - prevent locale prefixing
@@ -793,8 +833,13 @@ export function multiLocalePlugin(options = {}) {
 
       // Generate initial pages and assets (async)
       enqueue(async () => {
-        await assetProcessor.processAssets();
-        await generatePages();
+        try {
+          await assetProcessor.processAssets();
+          await generatePages();
+        } catch (err) {
+          rebuildError = err;
+          throw err;
+        }
       });
 
       // Setup file watcher
@@ -822,7 +867,8 @@ export function multiLocalePlugin(options = {}) {
             if (!chunk.includes("/@vite/client")) {
               chunk = chunk.replace(
                 /<head>/i,
-                '<head>\n  <script type="module" src="/@vite/client"></script>',
+                `<head>\n  <script type="module" src="/@vite/client"></script>` +
+                  `<script type="module" src="${CLIENT_URL}"></script>`,
               );
             }
           }

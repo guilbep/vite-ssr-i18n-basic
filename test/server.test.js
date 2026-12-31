@@ -137,6 +137,7 @@ test("an edit to CSS replaces the stylesheet and keeps the page", async (t) => {
     return messages.splice(0);
   };
   const isReload = (m) => m.type === "full-reload";
+  const isUpdate = (m) => m.type === "custom" && m.event === "multi-locale:update";
   const swaps = (path) => (m) =>
     m.type === "update" && m.updates.some((u) => u.type === "css-update" && u.path === path);
 
@@ -156,12 +157,39 @@ test("an edit to CSS replaces the stylesheet and keeps the page", async (t) => {
   assert.match(await (await fetch(`${url}/assets/styles/page.css`)).text(), /1px/);
 
   site.write("src/assets/css/inline.css", "b { color: blue }");
-  await told("a reload for inline CSS", isReload);
+  await told("an update for inline CSS", isUpdate);
   assert.match(await (await fetch(`${url}/de/inline`)).text(), /blue/);
 
   site.write("src/pages/inline.eta", "<p>no longer inline</p>");
-  await told("the new page", isReload);
+  await told("the new page", isUpdate);
   await fetch(`${url}/de/inline`);
   site.write("src/assets/css/inline.css", "b { color: green }");
   await told("a swap once it is not inline", swaps("/assets/styles/inline.css"));
+});
+
+test("the dev server shows errors in the browser, until they are fixed", async (t) => {
+  const site = createSite(t, "single-locale");
+  const { url } = await site.serve("dev", "/de/");
+  const get = async (path) => {
+    const res = await fetch(url + path);
+    return `${res.status} ${await res.text()}`;
+  };
+  const shows = (path, pattern) => async () => pattern.test(await get(path));
+  assert.match(await get("/de/"), /^200 [^]*src="\/@multi-locale\/client"/);
+  assert.match(await get("/@multi-locale/client"), /^200 [^]*multi-locale:update/);
+
+  // The watcher may still be on its first scan: repeat the first edit
+  await until("the watcher", () => {
+    site.write("src/pages/index.eta", `<%= missing.value %><!-- ${Date.now()} -->`);
+    return shows("/de/", /^500 [^]*missing is not defined/)();
+  });
+  assert.match(await get("/de/guide"), /^200 /, "the other pages work");
+  site.write("src/pages/index.eta", "<p>fixed</p>");
+  await until("the fixed page", shows("/de/", /^200 [^]*fixed/));
+
+  const data = site.read("src/data/de.json");
+  site.write("src/data/de.json", '{ "greeting": ');
+  await until("invalid data", shows("/de/", /^500 [^]*de\.json is not valid JSON/));
+  site.write("src/data/de.json", data);
+  await until("the fixed data", shows("/de/", /^200 /));
 });

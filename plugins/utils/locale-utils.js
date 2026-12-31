@@ -138,6 +138,12 @@ export function loadLocaleData(locales, dataDir) {
       const data = JSON.parse(readFileSync(`${dataDir}/${locale}.json`, "utf8"));
       localeData[locale] = data;
     } catch (err) {
+      // Going on would show the translation keys on every page
+      if (err instanceof SyntaxError) {
+        throw new Error(`${dataDir}/${locale}.json is not valid JSON: ${err.message}`, {
+          cause: err,
+        });
+      }
       console.warn(`Could not load locale data for ${locale}:`, err.message);
       localeData[locale] = {};
     }

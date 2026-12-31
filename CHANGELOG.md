@@ -2,12 +2,6 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
-
-### Changed
-
-- An edit to CSS replaces the stylesheet in the open page instead of reloading it, so what you typed or opened stays. A page that has the CSS inline, with `inline_asset()`, still reloads.
-
 ## [3.5.0] – 2026-12-31
 
 ### Added
@@ -16,6 +10,8 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Changed
 
+- An edit changes the open page in place, in about 20 ms: scroll position, form input and open menus stay, and tabs that show other pages are left alone. The page still reloads after an edit to JavaScript, or when elements come or go in a page that has scripts. An edit to CSS replaces the stylesheet.
+- The dev server shows errors in the browser: a page that fails to render, and a `routes.config.json` or translation file that is not valid JSON.
 - The dev server renders a page when it is opened instead of rendering the whole site first and after every edit. On 2,000 pages, the first one shows after 0.4 s instead of 2.2 s, and an edit to a layout after 35 ms instead of 1.5 s. Changes that come together make one rebuild. An error in a page is reported when the page is opened.
 - Images are encoded in parallel and kept in Vite's `cacheDir` between builds. 12 photos took 26 s in every build that started without `dist`; on 4 cores they now take 6 s the first time and 0.3 s after that. PNGs are compressed with sharp's effort 7 instead of 10: about the same size in half the time.
 - Parsed Markdown is kept in `cacheDir` too: 2,000 pages build in 0.6 s instead of 1.2 s when most did not change. See "Faster builds in CI" in the README.
@@ -23,6 +19,7 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Fixed
 
+- A translation file that is not valid JSON fails the build. It went on, with the translation keys in the pages.
 - Edits to CSS and JS did not show in the browser during development: the dev server let it keep them for a year. **Reload once without the cache (Ctrl+Shift+R, or Cmd+Shift+R) after upgrading**, to drop the copies it still has.
 - A page with an empty frontmatter block failed the build.
 - The dev server missed an edit when a file took more than a moment to be written: it read half of it, and Vite's watcher does not report what follows within 50 ms.
