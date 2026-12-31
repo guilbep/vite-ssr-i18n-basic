@@ -3,6 +3,7 @@
 // on pagesDir reloads them like `.eta` pages.
 import { readFileSync } from "fs";
 import { createRequire } from "module";
+import { Marked } from "marked";
 import { contentKey, TextCache } from "./cache.js";
 import { highlightCode, highlighterVersion } from "./highlight.js";
 import { md4wVersion, renderMd4w } from "./md4w.js";
@@ -53,7 +54,6 @@ export function parseFrontmatter(source) {
 }
 
 function createMarked({ headingId, highlight, link }, extensions) {
-  const { Marked } = require("marked"); // here: a site with another parser never loads it
   const marked = new Marked({ gfm: true });
   // Built-ins first: extensions registered after them take precedence.
   marked.use({
