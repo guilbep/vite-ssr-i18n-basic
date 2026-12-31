@@ -22,43 +22,43 @@ text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-s
 <text x="720" y="58" class="end dim">One page edited</text>
 <rect x="0" y="74" width="740" height="30" class="ours"/>
 <text x="16" y="94"><tspan class="best">vite-ssr-i18n-basic</tspan> <tspan class="dim">3.7.0</tspan></text>
-<text x="440" y="94" class="end">1.32</text>
-<text x="580" y="94" class="end">0.68</text>
-<text x="720" y="94" class="end">0.69</text>
+<text x="440" y="94" class="end best">0.53</text>
+<text x="580" y="94" class="end">0.41</text>
+<text x="720" y="94" class="end">0.48</text>
 <rect x="0" y="104" width="740" height="30" class="ours"/>
-<text x="16" y="124"><tspan class="best">vite-ssr-i18n-basic, md4w</tspan> <tspan class="dim">3.7.0</tspan></text>
-<text x="440" y="124" class="end best">0.74</text>
-<text x="580" y="124" class="end">0.58</text>
-<text x="720" y="124" class="end">0.68</text>
+<text x="16" y="124"><tspan class="best">vite-ssr-i18n-basic, incremental</tspan> <tspan class="dim">3.7.0</tspan></text>
+<text x="440" y="124" class="end">0.54</text>
+<text x="580" y="124" class="end best">0.24</text>
+<text x="720" y="124" class="end best">0.32</text>
 <rect x="0" y="134" width="740" height="30" class="ours"/>
-<text x="16" y="154"><tspan class="best">vite-ssr-i18n-basic, md4w, incremental</tspan> <tspan class="dim">3.7.0</tspan></text>
-<text x="440" y="154" class="end">0.78</text>
-<text x="580" y="154" class="end best">0.32</text>
-<text x="720" y="154" class="end best">0.42</text>
+<text x="16" y="154"><tspan class="best">vite-ssr-i18n-basic, marked</tspan> <tspan class="dim">3.7.0</tspan></text>
+<text x="440" y="154" class="end">0.92</text>
+<text x="580" y="154" class="end">0.44</text>
+<text x="720" y="154" class="end">0.53</text>
 <rect x="0" y="164" width="740" height="30" class="row"/>
 <text x="16" y="184">Hugo <tspan class="dim">0.172.1</tspan></text>
-<text x="440" y="184" class="end">1.00</text>
-<text x="580" y="184" class="end">1.01</text>
-<text x="720" y="184" class="end">1.09</text>
+<text x="440" y="184" class="end">0.69</text>
+<text x="580" y="184" class="end">0.69</text>
+<text x="720" y="184" class="end">0.83</text>
 <rect x="0" y="194" width="740" height="30" class="row"/>
 <text x="16" y="214">Eleventy <tspan class="dim">3.2.0</tspan></text>
-<text x="440" y="214" class="end">1.95</text>
-<text x="580" y="214" class="end">1.92</text>
-<text x="720" y="214" class="end">2.07</text>
+<text x="440" y="214" class="end">1.29</text>
+<text x="580" y="214" class="end">1.24</text>
+<text x="720" y="214" class="end">1.45</text>
 <rect x="0" y="224" width="740" height="30" class="row"/>
 <text x="16" y="244">Astro <tspan class="dim">7.5.3</tspan></text>
-<text x="440" y="244" class="end">4.16</text>
-<text x="580" y="244" class="end">3.87</text>
-<text x="720" y="244" class="end">3.93</text>
+<text x="440" y="244" class="end">2.77</text>
+<text x="580" y="244" class="end">2.56</text>
+<text x="720" y="244" class="end">2.53</text>
 <rect x="0" y="254" width="740" height="30" class="row"/>
 <text x="16" y="274">VitePress <tspan class="dim">1.6.4</tspan></text>
-<text x="440" y="274" class="end">23.00</text>
-<text x="580" y="274" class="end">23.89</text>
-<text x="720" y="274" class="end">23.43</text>
+<text x="440" y="274" class="end">14.99</text>
+<text x="580" y="274" class="end">15.02</text>
+<text x="720" y="274" class="end">15.14</text>
 <rect x="0" y="284" width="740" height="30" class="row"/>
 <text x="16" y="304">Zensical <tspan class="dim">0.1.8</tspan></text>
-<text x="440" y="304" class="end">49.03</text>
-<text x="580" y="304" class="end">4.75</text>
-<text x="720" y="304" class="end">4.92</text>
-<text x="16" y="336" class="dim">2026-12-31 · 4 × AMD EPYC 9V74 80-Core Processor, Node v24.24.0</text>
+<text x="440" y="304" class="end">31.23</text>
+<text x="580" y="304" class="end">3.20</text>
+<text x="720" y="304" class="end">3.27</text>
+<text x="16" y="336" class="dim">2026-12-31 · 4 × AMD EPYC 9V45 96-Core Processor, Node v24.24.0</text>
 </svg>
