@@ -22,38 +22,38 @@ text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-s
 <text x="720" y="58" class="end dim">One page edited</text>
 <rect x="0" y="74" width="740" height="30" class="ours"/>
 <text x="16" y="94"><tspan class="best">vite-ssr-i18n-basic</tspan> <tspan class="dim">3.5.0</tspan></text>
-<text x="440" y="94" class="end">0.97</text>
-<text x="580" y="94" class="end">0.58</text>
-<text x="720" y="94" class="end">0.63</text>
+<text x="440" y="94" class="end">1.31</text>
+<text x="580" y="94" class="end">0.59</text>
+<text x="720" y="94" class="end">0.73</text>
 <rect x="0" y="104" width="740" height="30" class="ours"/>
 <text x="16" y="124"><tspan class="best">vite-ssr-i18n-basic, incremental</tspan> <tspan class="dim">3.5.0</tspan></text>
-<text x="440" y="124" class="end">1.00</text>
-<text x="580" y="124" class="end best">0.25</text>
-<text x="720" y="124" class="end best">0.35</text>
+<text x="440" y="124" class="end">1.34</text>
+<text x="580" y="124" class="end best">0.33</text>
+<text x="720" y="124" class="end best">0.48</text>
 <rect x="0" y="134" width="740" height="30" class="row"/>
 <text x="16" y="154">Hugo <tspan class="dim">0.172.1</tspan></text>
-<text x="440" y="154" class="end best">0.73</text>
-<text x="580" y="154" class="end">0.71</text>
-<text x="720" y="154" class="end">0.72</text>
+<text x="440" y="154" class="end best">1.01</text>
+<text x="580" y="154" class="end">1.08</text>
+<text x="720" y="154" class="end">1.26</text>
 <rect x="0" y="164" width="740" height="30" class="row"/>
 <text x="16" y="184">Eleventy <tspan class="dim">3.2.0</tspan></text>
-<text x="440" y="184" class="end">1.37</text>
-<text x="580" y="184" class="end">1.35</text>
-<text x="720" y="184" class="end">1.34</text>
+<text x="440" y="184" class="end">1.85</text>
+<text x="580" y="184" class="end">1.96</text>
+<text x="720" y="184" class="end">2.41</text>
 <rect x="0" y="194" width="740" height="30" class="row"/>
 <text x="16" y="214">Astro <tspan class="dim">7.5.3</tspan></text>
-<text x="440" y="214" class="end">3.46</text>
-<text x="580" y="214" class="end">3.07</text>
-<text x="720" y="214" class="end">3.03</text>
+<text x="440" y="214" class="end">4.81</text>
+<text x="580" y="214" class="end">4.36</text>
+<text x="720" y="214" class="end">4.37</text>
 <rect x="0" y="224" width="740" height="30" class="row"/>
 <text x="16" y="244">VitePress <tspan class="dim">1.6.4</tspan></text>
-<text x="440" y="244" class="end">19.39</text>
-<text x="580" y="244" class="end">19.35</text>
-<text x="720" y="244" class="end">19.51</text>
+<text x="440" y="244" class="end">25.31</text>
+<text x="580" y="244" class="end">25.09</text>
+<text x="720" y="244" class="end">24.81</text>
 <rect x="0" y="254" width="740" height="30" class="row"/>
 <text x="16" y="274">Zensical <tspan class="dim">0.1.8</tspan></text>
-<text x="440" y="274" class="end">37.80</text>
-<text x="580" y="274" class="end">3.64</text>
-<text x="720" y="274" class="end">3.85</text>
-<text x="16" y="306" class="dim">2026-12-31 · 4 × Intel(R) Xeon(R) 6975P-C, Node v24.24.0</text>
+<text x="440" y="274" class="end">52.53</text>
+<text x="580" y="274" class="end">4.59</text>
+<text x="720" y="274" class="end">5.18</text>
+<text x="16" y="306" class="dim">2026-12-31 · 4 × INTEL(R) XEON(R) PLATINUM 8573C, Node v24.24.0</text>
 </svg>
