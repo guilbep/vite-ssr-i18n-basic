@@ -17,6 +17,7 @@ All notable changes to this project are documented in this file. Format loosely 
 - `/` is no longer a 500 for a single locale on a prefixed `basePath`, a query string no longer defeats route matching in dev, and the files of locales such as `pt-BR` are served (#26).
 - `linkRewrite: "safety-net"` resolves relative `href`/`src` against the page's folder under its locale's `basePath`, instead of `/<locale>/`. Links and images on nested pages, and on sites with an empty or custom `basePath`, no longer break (#24).
 - The generated 404 page and webmanifest no longer show key names such as `404.title` for missing translations, and the `INPLUGS` placeholder is gone from the webmanifest and root redirect (#37).
+- Sitemap entries list the page in every locale as `hreflang` alternates, not only in their own (#38).
 
 ### Security
 - `npm audit` reports no advisories, in production or development dependencies (#12, #34, #35).
