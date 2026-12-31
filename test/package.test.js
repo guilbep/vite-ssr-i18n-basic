@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 test("the npm package has all of the plugin and nothing else", () => {
   const [{ files }] = JSON.parse(
@@ -15,4 +17,17 @@ test("the npm package has all of the plugin and nothing else", () => {
     files.map((file) => file.path).sort(),
     [...plugin, "CHANGELOG.md", "LICENSE", "README.md", "package.json"].sort(),
   );
+});
+
+// npm corrects package.json when it publishes, with a warning only. `npm pkg
+// fix` makes the same corrections.
+test("npm publishes package.json as it is", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "package-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const copy = join(dir, "package.json");
+  copyFileSync("package.json", copy);
+  execSync("npm pkg fix", { cwd: dir, stdio: "ignore" });
+  const read = (file) => JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(read(copy), read("package.json"));
+  for (const file of Object.values(read(copy).bin)) assert.ok(existsSync(file), file);
 });

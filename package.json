@@ -10,7 +10,9 @@
     "./utils/*": "./plugins/utils/*.js",
     "./templates/*": "./plugins/templates/*"
   },
-  "bin": "./create/index.js",
+  "bin": {
+    "vite-ssr-i18n-basic": "create/index.js"
+  },
   "files": [
     "create",
     "plugins",
@@ -32,7 +34,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/guilbep/vite-ssr-i18n-basic.git"
+    "url": "git+https://github.com/guilbep/vite-ssr-i18n-basic.git"
   },
   "bugs": {
     "url": "https://github.com/guilbep/vite-ssr-i18n-basic/issues"
