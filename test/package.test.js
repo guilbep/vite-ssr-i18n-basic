@@ -19,8 +19,8 @@ test("the npm package has all of the plugin and nothing else", () => {
   );
 });
 
-// npm corrects package.json when it publishes, with a warning only: 3.5.0 lost
-// its command that way. `npm pkg fix` makes the same corrections.
+// npm corrects package.json when it publishes, with a warning only. `npm pkg
+// fix` makes the same corrections.
 test("npm publishes package.json as it is", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "package-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -2,12 +2,6 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## [3.5.1] – 2026-12-31
-
-### Fixed
-
-- `npx vite-ssr-i18n-basic my-site` works. npm had left the command out of 3.5.0 when it was published.
-
 ## [3.5.0] – 2026-12-31
 
 ### Added
