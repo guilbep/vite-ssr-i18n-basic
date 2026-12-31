@@ -94,6 +94,37 @@ jobs:
           grep -q '<li>second</li>' dist/de/more.html
           test -f dist/de/img/dot.svg   # image next to the pages, under basePath
 
+      - name: Dev server rebuilds when a source file changes, appears or goes away
+        working-directory: test/fixtures/single-locale
+        run: |
+          set -e
+          ../../../node_modules/.bin/vite --port 5199 --strictPort > $RUNNER_TEMP/server.log 2>&1 &
+          pid=$!
+          stop() { kill $pid; wait $pid 2>/dev/null || true; }
+          # Poll for a condition: rebuilds land shortly after the file event
+          expect() {
+            for i in $(seq 1 40); do eval "$2" && return; sleep 0.25; done
+            echo "::error::$1"; cat $RUNNER_TEMP/server.log; stop; exit 1
+          }
+          expect "dev server did not start" "curl -sf http://localhost:5199/de/ | grep -q 'Single-locale home'"
+          sleep 1 # let the watcher finish its first scan
+          sed -i 's/Single-locale home/Edited home/' src/pages/index.eta
+          expect "page edit" "grep -q 'Edited home' .tmp/de/index.html"
+          sed -i 's/fixture/edited partial/' src/partials/footer.eta
+          expect "partial edit" "grep -q 'edited partial' .tmp/de/guide.html"
+          sed -i 's/Hallo/Servus/' src/data/de.json
+          expect "data edit" "grep -q 'Servus' .tmp/de/more.html"
+          echo '<!-- edited -->' >> src/pages/img/dot.svg
+          expect "page image edit" "grep -q edited .tmp/de/img/dot.svg"
+          mkdir -p src/assets/css && echo 'body{color:red}' > src/assets/css/new.css
+          expect "new stylesheet" "test -f .tmp/assets/styles/new.css"
+          echo '# Added' > src/pages/added.md
+          expect "new page" "grep -q Added .tmp/de/added.html"
+          rm src/pages/added.md
+          expect "deleted page" "grep -q 'deleted: src/pages/added.md' $RUNNER_TEMP/server.log"
+          stop
+          git checkout -- src
+          rm -r src/assets
       - name: Dev and preview servers send the right status, type and bytes
         run: |
           set -e

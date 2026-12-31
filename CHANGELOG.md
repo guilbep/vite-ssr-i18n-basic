@@ -5,6 +5,7 @@ All notable changes to this project are documented in this file. Format loosely 
 ## [Unreleased]
 
 ### Changed
+- The dev server rebuilds on Vite's own file watcher (`server.watch` options apply) instead of a second one; the `chokidar` dependency is gone (#29).
 - `minifyHtml` uses a small built-in minifier instead of `html-minifier-terser`, about 6 times faster. It removes comments and collapses whitespace, and no longer touches attributes, inline scripts or inline styles (#34).
 
 ### Removed
