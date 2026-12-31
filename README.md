@@ -179,7 +179,7 @@ All options have sensible defaults:
 | `emitWebmanifest` | `true` | Set to `false` to skip per-locale `site.webmanifest` generation. |
 | `linkRewrite` | `"safety-net"` | Turns page keys in `href` into that page's route, and resolves other relative `href`/`src` against the page's folder under `basePath`. `"off"` disables. |
 | `emitRootRedirect` | `locales.length > 1` | Root `index.html` that redirects to the visitor's language. Off by default for a single locale, so a page routed to `/` is not overwritten. |
-| `markdown` | `{}` | `.md` pages: `{ layout, eta, highlight, extensions }`. See [Markdown pages](#markdown-pages). |
+| `markdown` | `{}` | `.md` pages: `{ layout, eta, highlight, parser, extensions }`. See [Markdown pages](#markdown-pages). |
 | `checks` | `"warn"` | What a production build does about missing translations and links to nothing: list them, fail with `"error"`, or `false` to skip. See [Checks](#checks). |
 | `incremental` | `false` | Production builds only render the pages that changed. See [Incremental builds](#incremental-builds). |
 | `minifyHtml` | `true` | Minify every emitted HTML file (pages, 404s, root redirect) in production: comments are removed and whitespace collapsed. Attributes, inline scripts and styles, and elements such as `<pre>` are left as written. `false` skips it. |
@@ -211,10 +211,31 @@ createMultiLocalePlugin({
     layout: "/layouts/main",
     eta: false,
     highlight: false, // see below
+    parser: "marked", // or "md4w", see below
     extensions: [], // passed to marked.use(), after the built-ins
   },
 });
 ```
+
+### A faster parser
+
+[md4w](https://github.com/ije/md4w) is a parser written in C and compiled to WebAssembly. Large sites build much faster with it (see [Speed](#speed)). Install it, and turn it on:
+
+```bash
+npm install -D md4w
+```
+
+```js
+createMultiLocalePlugin({ markdown: { parser: "md4w" } });
+```
+
+Pages look the same, headings keep their ids, and `highlight` works as before. The differences:
+
+- `extensions` do not work: they are for `marked`.
+- Strikethrough inside a word, such as `a~~b~~c`, stays as it is written.
+- Task lists get the classes `task-list-item` and `task-list-item-checkbox`.
+
+It is not the default because it is precompiled code, which is harder to review than JavaScript, and because it has a single maintainer.
 
 ### Code highlighting
 

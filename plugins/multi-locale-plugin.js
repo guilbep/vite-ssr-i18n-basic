@@ -46,6 +46,7 @@ import { listFiles } from "./utils/files.js";
 import { BuildState, siteKey } from "./utils/build-state.js";
 import { contentKey } from "./utils/cache.js";
 import { highlighterVersion } from "./utils/highlight.js";
+import { md4wVersion } from "./utils/md4w.js";
 import { SiteChecks, formatProblems } from "./utils/site-checks.js";
 import {
   parsePageFile,
@@ -94,7 +95,7 @@ export function multiLocalePlugin(options = {}) {
     minifyHtml = true,
     checks = "warn", // Missing translations and broken links: "warn", "error" or false
     incremental = false, // Production builds skip the pages that did not change
-    markdown = {}, // { layout, eta, highlight, extensions } for .md pages
+    markdown = {}, // { layout, eta, highlight, parser, extensions } for .md pages
   } = options;
 
   // Checked when a build or dev server starts, not when vite.config.js
@@ -450,6 +451,7 @@ export function multiLocalePlugin(options = {}) {
         const parsed = run("parse", {
           sources: todo.map((page) => page.body),
           highlight: markdown.highlight,
+          parser: markdown.parser,
         }).then((contents) => {
           contents?.forEach((content, n) => markdown.cache.set(todo[n].key, content));
           parsing.delete(parsed);
@@ -493,6 +495,7 @@ export function multiLocalePlugin(options = {}) {
         manifest,
         assetProcessor.getAssetHashes(),
         markdown.highlight === true && highlighterVersion(),
+        markdown.parser === "md4w" && md4wVersion(),
       ],
       paths: configFiles,
       templates: [[srcDir, [".eta"]]],

@@ -2,13 +2,18 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## [3.6.1] – 2026-12-31
+## [3.7.0] – 2026-12-31
+
+### Added
+
+- `markdown.parser: "md4w"` parses Markdown with [md4w](https://github.com/ije/md4w), if the site has installed it: large sites build much faster. See [A faster parser](./README.md#a-faster-parser).
 
 ### Fixed
 
 - Two images with the same name, such as `photo.jpg` and `photo.webp`, are both kept. Since 3.5.0 one could delete the other from the output. The `.webp` you made is used, and none is made from the `.jpg`.
 - The built-in 404 page has a small style of its own. It asked for five stylesheets that do not exist.
 - CSS is minified without spaces around `{` and `}` again.
+- A page with thousands of headings of the same text no longer takes long to build.
 
 ## [3.6.0] – 2026-12-31
 
