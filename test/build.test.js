@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSite } from "./helpers.js";
-import { readdirSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
 
 const built = async (site) => {
@@ -178,7 +178,10 @@ test("images are encoded once, then come from the cache", async (t) => {
   );
   assert.equal(cache().length, 4, "a and b, each with its WebP version");
   const webp = first.find((f) => /^a.*webp$/.test(f));
-  assert.equal((await sharp(site.path(`dist/assets/images/${webp}`)).metadata()).format, "webp");
+  assert.equal(
+    (await sharp(readFileSync(site.path(`dist/assets/images/${webp}`))).metadata()).format,
+    "webp",
+  );
 
   // Marked entries show up in the output: they are used, not encoded again
   for (const file of cache()) writeFileSync(site.path(file), "from the cache");
