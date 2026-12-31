@@ -95,7 +95,6 @@ export class AssetProcessor {
 
   #saveManifest() {
     try {
-      console.log(JSON.stringify(this.manifest, null, 2));
       writeFileSync(
         join(this.outputDir, "asset-manifest.json"),
         JSON.stringify(this.manifest, null, 2),
