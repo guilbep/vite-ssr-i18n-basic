@@ -1,15 +1,15 @@
-import { writeFileSync, mkdirSync, existsSync, statSync } from "fs";
+import { mkdirSync, existsSync, statSync } from "fs";
+import { writeFile } from "fs/promises";
 import { join, dirname } from "path";
 import { minifyHtml } from "./minify-html.js";
 import {
+  getRoute,
   getRoutePath,
   getPageKey,
   getAllRoutePaths,
   makeTranslator,
   getLocalizedUrl,
   rewriteLinksWithRoutes,
-  loadLocaleData,
-  loadMetaData,
   getRouteProperty,
 } from "../utils/locale-utils.js";
 
@@ -60,6 +60,31 @@ export class PageRenderer {
     return prev !== m;
   }
 
+  // Navigation items of a locale: the routes that are not hidden. The same for
+  // all its pages, so built once per routes configuration.
+  navigation(locale, routesConfig) {
+    if (this.navigationFor !== routesConfig) {
+      this.navigationFor = routesConfig;
+      this.navigations = new Map();
+    }
+    let navigation = this.navigations.get(locale);
+    if (!navigation) {
+      const navItems = (routesConfig.routes || [])
+        .filter((route) => !getRouteProperty(route, "hidden", locale))
+        .map((route) => ({
+          ...route,
+          path: getRoutePath(route.key, locale, routesConfig),
+          title: getRouteProperty(route, "title", locale),
+          themeColor: getRouteProperty(route, "themeColor", locale),
+          anchors: getRouteProperty(route, "anchors", locale),
+        }));
+      const navItemsMap = Object.fromEntries(navItems.map((i) => [i.key, i]));
+      navigation = { navItems, navItemsMap };
+      this.navigations.set(locale, navigation);
+    }
+    return navigation;
+  }
+
   // Render one page for a specific locale. Returns the path of its file in
   // the output directory, or undefined when the page has no route.
   async renderOne({
@@ -67,7 +92,6 @@ export class PageRenderer {
     baseRel,
     pageKey: key, // preferred over baseRel; set by the plugin's discovery
     locale,
-    availableLocales,
     localeData,
     routesConfig,
     metaData,
@@ -91,8 +115,7 @@ export class PageRenderer {
     }
 
     // Get route data to access theme color
-    const routes = routesConfig.routes || [];
-    const currentRoute = routes.find((r) => r.key === pageKey);
+    const currentRoute = getRoute(pageKey, routesConfig);
     // Use getRouteProperty to handle both primitive and object values
     const themeColor = currentRoute
       ? getRouteProperty(currentRoute, "themeColor", locale)
@@ -120,27 +143,7 @@ export class PageRenderer {
     const translator = makeTranslator(localeData, locale, this.defaultLocale);
 
     try {
-      // Get navigation items from routes config for current locale
-      const navItemsMap = {};
-      const navItems = (routesConfig.routes || [])
-        .filter((route) => {
-          // Check if route is hidden for this locale
-          const hidden = getRouteProperty(route, "hidden", locale);
-          return !hidden;
-        })
-        .map((route) => {
-          // Transform route for this locale
-          const result = {
-            ...route,
-            key: route.key,
-            path: getRoutePath(route.key, locale, routesConfig),
-            title: getRouteProperty(route, "title", locale),
-            themeColor: getRouteProperty(route, "themeColor", locale),
-            anchors: getRouteProperty(route, "anchors", locale),
-          };
-          navItemsMap[result.key] = result;
-          return result;
-        });
+      const { navItems, navItemsMap } = this.navigation(locale, routesConfig);
 
       const data = {
         ...this.globals, // inline_asset, data_uri, asset, manifest, url, absoluteUrl, ...
@@ -154,9 +157,7 @@ export class PageRenderer {
         t: translator, // Function access: t("homepage.title")
         // Also provide object access for backward compatibility
         ...Object.fromEntries(
-          Object.entries(
-            localeData[locale] || localeData[this.defaultLocale] || {},
-          ),
+          Object.entries(localeData[locale] || localeData[this.defaultLocale] || {}),
         ),
         navItems, // Navigation items from routes config
         navItemsMap, // Navigation items map for easy access by key
@@ -176,12 +177,7 @@ export class PageRenderer {
         },
         isCurrentLocale: (l) => l === locale,
         getLocalizedUrl: (pageKeyOrPath, targetLocale = locale) =>
-          getLocalizedUrl(
-            pageKeyOrPath,
-            targetLocale,
-            this.locales,
-            routesConfig,
-          ),
+          getLocalizedUrl(pageKeyOrPath, targetLocale, this.locales, routesConfig),
         // Helper function to get route for a specific page key and locale
         getRouteUrl: (pageKey, targetLocale = locale) => {
           return getRoutePath(pageKey, targetLocale, routesConfig) || "#";
@@ -193,14 +189,8 @@ export class PageRenderer {
         : this.eta.render(templateName, data);
 
       // Update link rewriting to be aware of routes
-      html = rewriteLinksWithRoutes(
-        html,
-        locale,
-        routesConfig,
-        this.linkRewrite,
-        pageKey,
-        (path) =>
-          statSync(join("public", path), { throwIfNoEntry: false })?.isFile(),
+      html = rewriteLinksWithRoutes(html, locale, routesConfig, this.linkRewrite, pageKey, (path) =>
+        statSync(join("public", path), { throwIfNoEntry: false })?.isFile(),
       );
 
       // Minify HTML in production
@@ -208,16 +198,13 @@ export class PageRenderer {
         html = minifyHtml(html);
       }
 
-      // Create output directory structure based on route path
-      const outputPath = join(this.outputDir, dirname(filePath));
-      if (!existsSync(outputPath)) {
-        mkdirSync(outputPath, { recursive: true });
-      }
-
-      // Write the file
       const outputFile = join(this.outputDir, filePath);
-      writeFileSync(outputFile, html);
-      console.log(`  ✓ ${routePath} → ${filePath}`);
+      const outputPath = dirname(outputFile);
+      if (!existsSync(outputPath)) mkdirSync(outputPath, { recursive: true });
+      // Everything above is synchronous: callers can render the next page
+      // while this one is being written.
+      await writeFile(outputFile, html);
+      if (!this.isProduction) console.log(`  ✓ ${routePath} → ${filePath}`);
     } catch (err) {
       // A production build must not ship with a page silently missing; the
       // dev server keeps running so the author can fix the template.
@@ -243,7 +230,6 @@ export class PageRenderer {
           relTemplate,
           pageKey: base,
           locale,
-          availableLocales: Object.keys(entry.variants),
           localeData,
           routesConfig,
           metaData,

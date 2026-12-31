@@ -1,12 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  mkdtempSync,
-  mkdirSync,
-  writeFileSync,
-  symlinkSync,
-  rmSync,
-} from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listFiles } from "../plugins/utils/files.js";
@@ -31,18 +25,15 @@ test("listFiles", async (t) => {
   symlinkSync(join(dir, "b.md"), join(dir, "link.md"));
   symlinkSync(join(dir, "gone.md"), join(dir, "dangling.md"));
 
-  await t.test(
-    "finds files at any depth, sorted, without folders or dotfiles",
-    () => {
-      assert.deepEqual(listFiles(dir, [".md", ".eta"]), [
-        "a.eta",
-        "b.md",
-        "guide/c.md",
-        "guide/deep.md/d.md",
-        "link.md",
-      ]);
-    },
-  );
+  await t.test("finds files at any depth, sorted, without folders or dotfiles", () => {
+    assert.deepEqual(listFiles(dir, [".md", ".eta"]), [
+      "a.eta",
+      "b.md",
+      "guide/c.md",
+      "guide/deep.md/d.md",
+      "link.md",
+    ]);
+  });
   await t.test("matches the case of the extension unless told not to", () => {
     assert.deepEqual(listFiles(dir, [".png"]), []);
     assert.deepEqual(listFiles(dir, [".png"], { ignoreCase: true }), ["x.PNG"]);

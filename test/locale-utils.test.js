@@ -75,8 +75,7 @@ test("rewriteLinksWithRoutes", () => {
     "#top": "#top",
     "": "",
   };
-  for (const [from, to] of Object.entries(hrefs))
-    assert.equal(rewrite("href", from), to);
+  for (const [from, to] of Object.entries(hrefs)) assert.equal(rewrite("href", from), to);
   assert.equal(rewrite("src", "img/a.png"), "/pt-BR/guide/img/a.png");
   assert.equal(rewrite("src", "img/a.png", "off"), "img/a.png");
 });

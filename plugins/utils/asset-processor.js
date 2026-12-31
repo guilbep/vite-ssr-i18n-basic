@@ -29,16 +29,6 @@ export const OPTIMIZABLE_IMAGE_EXTENSIONS = [
 // Image file extensions that can be converted to WebP
 const WEBP_CONVERTIBLE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".avif"];
 
-// Image file extensions recognized for copying (includes all optimizable formats)
-const COPYABLE_IMAGE_EXTENSIONS = [
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".webp",
-  ".svg",
-  ".avif",
-];
-
 /**
  * AssetProcessor - Processes the files under <srcDir>/assets
  * - Incremental: caches image hashes & outputs; skips unchanged work
@@ -54,8 +44,7 @@ export class AssetProcessor {
     this.isProduction = false;
     this.assetHashes = {};
     this.manifest = {};
-    this.cacheFile =
-      options.cacheFile || join(this.outputDir, ".asset-cache.json");
+    this.cacheFile = options.cacheFile || join(this.outputDir, ".asset-cache.json");
     this.cache = this.#loadCache();
   }
 
@@ -107,9 +96,7 @@ export class AssetProcessor {
   // inside the class
   #toSafeKey(base) {
     // turn "landing-page", "landing_page", "landing page" → "landingPage"
-    const camel = base
-      .trim()
-      .replace(/[^a-zA-Z0-9]+(.)/g, (_, ch) => (ch ? ch.toUpperCase() : ""));
+    const camel = base.trim().replace(/[^a-zA-Z0-9]+(.)/g, (_, ch) => (ch ? ch.toUpperCase() : ""));
     const normalized = camel ? camel[0].toLowerCase() + camel.slice(1) : camel;
     // identifiers can't start with a digit; prefix with "_" if so
     return /^[a-zA-Z]/.test(normalized) ? normalized : `_${normalized}`;
@@ -117,13 +104,7 @@ export class AssetProcessor {
 
   // Requires: import { parse } from "path" (or node:path)
   // import { parse } from "node:path"
-  #imageOutputsFor(
-    fileName,
-    hash,
-    ext,
-    imgDir,
-    publicImgDir = "/assets/images",
-  ) {
+  #imageOutputsFor(fileName, hash, ext, imgDir, publicImgDir = "/assets/images") {
     const { name } = parse(fileName);
     const extLower = ext.toLowerCase();
 
@@ -140,9 +121,7 @@ export class AssetProcessor {
     let webpPhysical = null;
     if (WEBP_CONVERTIBLE_EXTENSIONS.includes(extLower)) {
       const webpLogical = `${publicImgDir}/${name}.webp`;
-      webpPhysical = this.isProduction
-        ? `${publicImgDir}/${name}.${hash}.webp`
-        : webpLogical;
+      webpPhysical = this.isProduction ? `${publicImgDir}/${name}.${hash}.webp` : webpLogical;
 
       this.manifest[webpLogical] = webpPhysical;
     }
@@ -255,10 +234,7 @@ export class AssetProcessor {
         dependencies.push(...nestedDeps);
       }
     } catch (error) {
-      console.warn(
-        `⚠️  Failed to resolve CSS dependencies for ${cssFilePath}:`,
-        error.message,
-      );
+      console.warn(`⚠️  Failed to resolve CSS dependencies for ${cssFilePath}:`, error.message);
     }
 
     return dependencies;
@@ -281,10 +257,7 @@ export class AssetProcessor {
         if (existsSync(filePath)) {
           const content = readFileSync(filePath, "utf8");
           // Remove @import statements since we're concatenating
-          const cleanedContent = content.replace(
-            /@import\s+(?:url\()?["'].*?(?:["']\)?);?/g,
-            "",
-          );
+          const cleanedContent = content.replace(/@import\s+(?:url\()?["'].*?(?:["']\)?);?/g, "");
           concatenatedContent += cleanedContent + "\n";
         }
       } catch (error) {
@@ -366,10 +339,7 @@ export class AssetProcessor {
         format: outputFormat,
       };
     } catch (error) {
-      console.warn(
-        `⚠️  Image optimization failed for ${inputPath}:`,
-        error.message,
-      );
+      console.warn(`⚠️  Image optimization failed for ${inputPath}:`, error.message);
       copyFileSync(inputPath, outputPath);
       return { originalSize: 0, optimizedSize: 0, format: "error (copied)" };
     }
@@ -385,8 +355,7 @@ export class AssetProcessor {
 
     const excludePatterns = ["site.webmanifest"];
 
-    const shouldExclude = (relativePath) =>
-      excludePatterns.some((p) => relativePath.includes(p));
+    const shouldExclude = (relativePath) => excludePatterns.some((p) => relativePath.includes(p));
 
     const copyRecursively = async (sourceDir, targetDir, basePath = "") => {
       if (!existsSync(targetDir)) mkdirSync(targetDir, { recursive: true });
@@ -403,19 +372,13 @@ export class AssetProcessor {
         }
         if (!item.isFile() || shouldExclude(relativePath)) continue;
 
-        const ext = extname(item.name).toLowerCase();
-        const isImage = COPYABLE_IMAGE_EXTENSIONS.includes(ext);
-
         // For public assets, we don't optimize images during build
         // fast copy only when needed
         const needCopy =
           !existsSync(targetPath) ||
-          (existsSync(targetPath) &&
-            statSync(targetPath).mtimeMs < statSync(sourcePath).mtimeMs);
+          (existsSync(targetPath) && statSync(targetPath).mtimeMs < statSync(sourcePath).mtimeMs);
         if (needCopy) copyFileSync(sourcePath, targetPath);
-        console.log(
-          `  ✓ ${relativePath} → ${relativePath}${needCopy ? "" : " (unchanged)"}`,
-        );
+        console.log(`  ✓ ${relativePath} → ${relativePath}${needCopy ? "" : " (unchanged)"}`);
       }
     };
 
@@ -492,8 +455,7 @@ export class AssetProcessor {
         const dirName = dirname(relativePath);
 
         // Concatenate CSS with its dependencies
-        const concatenatedContent =
-          await this.concatenateCssDependencies(filePath);
+        const concatenatedContent = await this.concatenateCssDependencies(filePath);
         const processedContent = await this.minifyCSS(concatenatedContent);
 
         // Generate hash based on the concatenated content
@@ -518,8 +480,7 @@ export class AssetProcessor {
 
         if (this.isProduction) {
           const savings = (
-            ((concatenatedContent.length - processedContent.length) /
-              concatenatedContent.length) *
+            ((concatenatedContent.length - processedContent.length) / concatenatedContent.length) *
             100
           ).toFixed(1);
           console.log(
@@ -531,10 +492,7 @@ export class AssetProcessor {
           );
         }
       } catch (error) {
-        console.warn(
-          `⚠️  Failed to process CSS file ${filePath}:`,
-          error.message,
-        );
+        console.warn(`⚠️  Failed to process CSS file ${filePath}:`, error.message);
         continue;
       }
     }
@@ -573,9 +531,7 @@ export class AssetProcessor {
       this.assetHashes[unsafeKey] = hash;
       this.assetHashes[safeKey] = hash;
 
-      const outputFileName = this.isProduction
-        ? fileName.replace(".js", `.${hash}.js`)
-        : fileName;
+      const outputFileName = this.isProduction ? fileName.replace(".js", `.${hash}.js`) : fileName;
 
       // Preserve directory structure in output
       const outputDir = join(jsDir, dirName);
@@ -633,13 +589,7 @@ export class AssetProcessor {
       if (fileName === "logo.svg") this.assetHashes.imgHash = hash;
 
       const publicImgDir = "/assets/images"; // public URL base
-      const outputs = this.#imageOutputsFor(
-        fileName,
-        hash,
-        ext,
-        imgDir,
-        publicImgDir,
-      );
+      const outputs = this.#imageOutputsFor(fileName, hash, ext, imgDir, publicImgDir);
 
       if (!this.isProduction) {
         const needCopy =
@@ -648,9 +598,7 @@ export class AssetProcessor {
             statSync(outputs.fs.main).mtimeMs < statSync(imagePath).mtimeMs);
         if (needCopy) {
           copyFileSync(imagePath, outputs.fs.main);
-          console.log(
-            `  ✓ ${fileName} → assets/images/${basename(outputs.fs.main)}`,
-          );
+          console.log(`  ✓ ${fileName} → assets/images/${basename(outputs.fs.main)}`);
         } else {
           console.log(`  ↺ ${fileName} (unchanged)`);
         }
@@ -658,9 +606,7 @@ export class AssetProcessor {
       }
 
       if (!this.#isImageStale(imagePath, hash, outputs)) {
-        console.log(
-          `  ⏭️  ${fileName} → assets/images/${basename(outputs.fs.main)} (cached)`,
-        );
+        console.log(`  ⏭️  ${fileName} → assets/images/${basename(outputs.fs.main)} (cached)`);
         continue;
       }
 
@@ -673,8 +619,7 @@ export class AssetProcessor {
 
       // prune old hashed siblings
       this.#pruneOldHashedFiles(imgDir, name, hash, ext);
-      if (outputs.fs.webp)
-        this.#pruneOldHashedFiles(imgDir, name, hash, ".webp");
+      if (outputs.fs.webp) this.#pruneOldHashedFiles(imgDir, name, hash, ".webp");
 
       this.#updateImageCache(imagePath, hash, outputs);
 
@@ -687,9 +632,7 @@ export class AssetProcessor {
           `  🖼️  ${fileName} → assets/images/${basename(outputs.fs.main)} [${result.format}] (${result.originalSize}B → ${result.optimizedSize}B${savings})`,
         );
       } else {
-        console.log(
-          `  ✓ ${fileName} → assets/images/${basename(outputs.fs.main)}`,
-        );
+        console.log(`  ✓ ${fileName} → assets/images/${basename(outputs.fs.main)}`);
       }
     }
   }
@@ -701,9 +644,7 @@ export class AssetProcessor {
 
     const mdFiles = this.#assetFiles("markdown", [".md"]);
     if (mdFiles.length === 0) {
-      console.log(
-        `  ℹ️  No markdown files found in assets/markdown directory.`,
-      );
+      console.log(`  ℹ️  No markdown files found in assets/markdown directory.`);
       return;
     }
 
@@ -726,9 +667,7 @@ export class AssetProcessor {
       this.assetHashes[unsafeKey] = hash;
       this.assetHashes[safeKey] = hash;
 
-      const outputFileName = this.isProduction
-        ? fileName.replace(".md", `.${hash}.md`)
-        : fileName;
+      const outputFileName = this.isProduction ? fileName.replace(".md", `.${hash}.md`) : fileName;
 
       // Preserve directory structure in output
       const outputDir = join(mdDir, dirName);
@@ -744,8 +683,7 @@ export class AssetProcessor {
       const needCopy =
         !this.isProduction ||
         !existsSync(outputPath) ||
-        (existsSync(outputPath) &&
-          statSync(outputPath).mtimeMs < statSync(mdPath).mtimeMs);
+        (existsSync(outputPath) && statSync(outputPath).mtimeMs < statSync(mdPath).mtimeMs);
 
       if (needCopy) {
         copyFileSync(mdPath, outputPath);

@@ -7,21 +7,14 @@ const built = async (site) => {
   assert.ok(ok, log);
 };
 const has = (html, ...parts) => {
-  for (const part of parts)
-    assert.ok(html.includes(part), `no ${part} in ${html}`);
+  for (const part of parts) assert.ok(html.includes(part), `no ${part} in ${html}`);
 };
 
 test("demo", { concurrency: true }, async (t) => {
   const site = createSite(t, "demo");
   site.write("public/logo.png", "logo");
-  site.write(
-    "src/pages/links.md",
-    "# Links\n\n![logo](/logo.png)\n\n[about](/about)\n",
-  );
-  site.write(
-    "src/assets/js/app.js",
-    'const u = "https://example.com"\nlet a = 1\n',
-  );
+  site.write("src/pages/links.md", "# Links\n\n![logo](/logo.png)\n\n[about](/about)\n");
+  site.write("src/assets/js/app.js", 'const u = "https://example.com"\nlet a = 1\n');
   await built(site);
 
   await t.test("emits every page and generated file", () => {
@@ -50,18 +43,11 @@ test("demo", { concurrency: true }, async (t) => {
 
   await t.test("links a page to its translations", () => {
     has(site.read("dist/en/about.html"), 'hreflang="fr" href="/fr/a-propos"');
-    has(
-      site.read("dist/sitemap-en.xml"),
-      'hreflang="fr" href="https://example.com/fr/a-propos"',
-    );
+    has(site.read("dist/sitemap-en.xml"), 'hreflang="fr" href="https://example.com/fr/a-propos"');
   });
 
   await t.test("leaves links to public files alone", () => {
-    has(
-      site.read("dist/fr/links.html"),
-      'src="/logo.png"',
-      'href="/fr/a-propos"',
-    );
+    has(site.read("dist/fr/links.html"), 'src="/logo.png"', 'href="/fr/a-propos"');
   });
 
   await t.test("never shows a key for a missing translation", () => {
@@ -77,30 +63,24 @@ test("demo", { concurrency: true }, async (t) => {
     assert.doesNotThrow(() => new Function(js));
   });
 
-  await t.test(
-    "deletes the pages that are gone, and nothing else",
-    async () => {
-      site.write("dist/en/mine.html", "not the plugin's");
-      site.remove("src/pages/links.md");
-      await built(site);
-      assert.ok(!site.exists("dist/en/links.html"));
-      assert.ok(site.exists("dist/en/mine.html"));
-      assert.ok(site.exists("dist/en/about.html"));
-    },
-  );
+  await t.test("deletes the pages that are gone, and nothing else", async () => {
+    site.write("dist/en/mine.html", "not the plugin's");
+    site.remove("src/pages/links.md");
+    await built(site);
+    assert.ok(!site.exists("dist/en/links.html"));
+    assert.ok(site.exists("dist/en/mine.html"));
+    assert.ok(site.exists("dist/en/about.html"));
+  });
 });
 
 test("single locale", async (t) => {
   const site = createSite(t, "single-locale");
   await built(site);
 
-  await t.test(
-    "has no root redirect and keeps comments without minifyHtml",
-    () => {
-      assert.ok(!site.exists("dist/index.html"));
-      has(site.read("dist/de/index.html"), "kept when minifyHtml is false");
-    },
-  );
+  await t.test("has no root redirect and keeps comments without minifyHtml", () => {
+    assert.ok(!site.exists("dist/index.html"));
+    has(site.read("dist/de/index.html"), "kept when minifyHtml is false");
+  });
 
   await t.test("renders Markdown with frontmatter, ids, links and Eta", () => {
     has(
@@ -136,11 +116,7 @@ test("single locale", async (t) => {
       'href="/frontend/more"',
       'href="/frontend/more.html#top"',
     );
-    has(
-      site.read("dist/guide.html"),
-      'src="/img/dot.svg"',
-      'href="/more.html#details"',
-    );
+    has(site.read("dist/guide.html"), 'src="/img/dot.svg"', 'href="/more.html#details"');
   });
 });
 
@@ -150,8 +126,7 @@ const failures = {
     /Cannot load .*routes\.config\.json/,
   ],
   "without a basePath for a locale": [
-    (site) =>
-      site.write("routes.config.json", '{ "basePath": {}, "routes": [] }'),
+    (site) => site.write("routes.config.json", '{ "basePath": {}, "routes": [] }'),
     /basePath has no entry for locale "de"/,
   ],
   "on a page without a route": [
@@ -163,11 +138,7 @@ const failures = {
     /Error rendering \/de\/broken/,
   ],
   "on a Markdown page that fails to render": [
-    (site) =>
-      site.write(
-        "src/pages/broken.md",
-        "---\neta: true\n---\n<%= missing.value %>",
-      ),
+    (site) => site.write("src/pages/broken.md", "---\neta: true\n---\n<%= missing.value %>"),
     /Error rendering \/de\/broken/,
   ],
 };

@@ -215,9 +215,10 @@ npm run preview
 
 ### Code Formatting
 
-We use Prettier for code formatting:
+We use [oxfmt](https://oxc.rs/docs/guide/usage/formatter) and [oxlint](https://oxc.rs/docs/guide/usage/linter). CI checks both:
 ```bash
-npm run format
+npm run format # format
+npm run lint   # check formatting and lint
 ```
 
 ### Documentation

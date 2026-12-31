@@ -8,10 +8,8 @@
 
 const COMMENT = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))/y;
 // A quote only opens a value after "=": <p title=it's> is a complete tag.
-const TAG =
-  /<\/?([a-z][^\s/>]*)(?:=[ \t\n\f\r]*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))|[^>])*(?:>|$)/iy;
+const TAG = /<\/?([a-z][^\s/>]*)(?:=[ \t\n\f\r]*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))|[^>])*(?:>|$)/iy;
 const OTHER_MARKUP = /<[!?/][^>]*(?:>|$)/y; // doctype, </>, <?…>
-const TEXT = /<?[^<]*/y;
 // HTML's own whitespace: \s would also collapse non-breaking spaces.
 const WHITESPACE = /[ \t\n\f\r]+/g;
 
@@ -47,14 +45,19 @@ export function minifyHtml(html) {
     return match;
   };
 
+  const takeText = () => {
+    const next = html.indexOf("<", pos + 1);
+    const end = next === -1 ? html.length : next;
+    const text = html.slice(pos, end).replace(WHITESPACE, " ");
+    pos = end;
+    // One space is enough on both sides of a removed comment
+    emit(endsWithSpace && text[0] === " " ? text.slice(1) : text);
+  };
+
   while (pos < html.length) {
     let match;
-    if ((match = take(COMMENT))) {
-      // Kept: <!--[if …]> and <!--! license -->, and one that never ends
-      const comment = match[0];
-      if (/^<!--(?:\[if|!)/i.test(comment) || !comment.endsWith(">")) {
-        emit(comment);
-      }
+    if (html[pos] !== "<") {
+      takeText();
     } else if ((match = take(TAG))) {
       emit(match[0]);
       const name = match[1].toLowerCase();
@@ -65,12 +68,16 @@ export function minifyHtml(html) {
         emit(html.slice(pos, index));
         pos = index;
       }
+    } else if ((match = take(COMMENT))) {
+      // Kept: <!--[if …]> and <!--! license -->, and one that never ends
+      const comment = match[0];
+      if (/^<!--(?:\[if|!)/i.test(comment) || !comment.endsWith(">")) {
+        emit(comment);
+      }
     } else if ((match = take(OTHER_MARKUP))) {
       emit(match[0]);
     } else {
-      const text = take(TEXT)[0].replace(WHITESPACE, " ");
-      // One space is enough on both sides of a removed comment
-      emit(endsWithSpace ? text.replace(/^ /, "") : text);
+      takeText(); // a "<" that opens nothing
     }
   }
   return out.join("").trim();

@@ -17,7 +17,7 @@
  * - root-redirect-generator.js: root index.html with language detection
  */
 
-import { resolve, relative, join, dirname, basename, extname, sep } from "path";
+import { resolve, relative, join, dirname, extname, sep } from "path";
 import {
   readFileSync,
   writeFileSync,
@@ -30,10 +30,7 @@ import {
 import { Eta } from "eta";
 
 // Import refactored modules
-import {
-  AssetProcessor,
-  OPTIMIZABLE_IMAGE_EXTENSIONS,
-} from "./utils/asset-processor.js";
+import { AssetProcessor, OPTIMIZABLE_IMAGE_EXTENSIONS } from "./utils/asset-processor.js";
 import { PageRenderer } from "./utils/page-renderer.js";
 import { SitemapGenerator } from "./generators/sitemap-generator.js";
 import { NotFoundGenerator } from "./generators/notfound-generator.js";
@@ -48,6 +45,9 @@ import {
   loadMetaData,
   getRoutePath,
 } from "./utils/locale-utils.js";
+
+// Pages written at the same time
+const WRITE_BATCH = 64;
 
 export function multiLocalePlugin(options = {}) {
   const {
@@ -93,15 +93,14 @@ export function multiLocalePlugin(options = {}) {
   }
 
   if (!locales.includes(defaultLocale)) {
-    throw new Error(
-      `defaultLocale "${defaultLocale}" must be included in locales array`,
-    );
+    throw new Error(`defaultLocale "${defaultLocale}" must be included in locales array`);
   }
 
   let isServing = false;
   let server = null;
   let isProduction = false;
   let currentOutputDir = outputDir; // Will be set based on mode
+  let currentRoutes = null; // Routes of the last generatePages()
   let cacheDir = null; // Vite's cacheDir, set in configResolved
 
   // Initialize component modules with correct output directory
@@ -400,6 +399,7 @@ export function multiLocalePlugin(options = {}) {
     const localeData = loadLocaleData(locales, dataDir);
     const byBase = discoverPages();
     const routesConfig = loadRoutes(byBase);
+    currentRoutes = routesConfig;
     const metaData = loadMetaData(dataDir);
 
     console.log(`🌍 Generating pages for locales: ${locales.join(", ")}`);
@@ -409,24 +409,34 @@ export function multiLocalePlugin(options = {}) {
     pageRenderer.setAssetHashes(assetHashes);
     notFoundGenerator.setAssetHashes(assetHashes);
 
-    // Render pages
+    // Render pages. A page is rendered as soon as renderOne is called; what is
+    // awaited, a batch at a time, is the writing of the files.
     const emitted = [];
+    let batch = [];
+    const flush = async () => {
+      emitted.push(...(await Promise.all(batch)).filter(Boolean));
+      batch = [];
+    };
     for (const [pageKey, entry] of byBase) {
       for (const locale of locales) {
         const relTemplate = entry.variants[locale] || entry.default; // fallback
         if (!relTemplate) continue; // no default: skip
-        const file = await pageRenderer.renderOne({
-          relTemplate,
-          pageKey,
-          locale,
-          availableLocales: Object.keys(entry.variants),
-          localeData,
-          routesConfig,
-          metaData,
-        });
-        if (file) emitted.push(file);
+        batch.push(
+          pageRenderer.renderOne({
+            relTemplate,
+            pageKey,
+            locale,
+            localeData,
+            routesConfig,
+            metaData,
+          }),
+        );
       }
+      if (batch.length >= WRITE_BATCH) await flush();
     }
+    await flush();
+    console.log(`  ✓ ${emitted.length} pages`);
+
     // Before the generators below, which may write to the same paths
     removeStalePages(emitted);
     copyPageAssets(routesConfig);
@@ -459,8 +469,7 @@ export function multiLocalePlugin(options = {}) {
     const ext = extname(file).toLowerCase();
     const isImage = OPTIMIZABLE_IMAGE_EXTENSIONS.includes(ext);
     return (
-      (isInside(pagesDir, file) &&
-        (ext === ".eta" || ext === ".md" || isImage)) ||
+      (isInside(pagesDir, file) && (ext === ".eta" || ext === ".md" || isImage)) ||
       (isInside(layoutsDir, file) && ext === ".eta") ||
       (isInside(partialsDir, file) && ext === ".eta") ||
       (isInside(dataDir, file) && ext === ".json") ||
@@ -472,9 +481,7 @@ export function multiLocalePlugin(options = {}) {
   // already watches the root; the directories may be configured outside it.
   function setupWatcher({ watcher }) {
     watcher.add(
-      [pagesDir, layoutsDir, partialsDir, dataDir, `${srcDir}/assets`].map(
-        (dir) => resolve(dir),
-      ),
+      [pagesDir, layoutsDir, partialsDir, dataDir, `${srcDir}/assets`].map((dir) => resolve(dir)),
     );
 
     // Vite reports absolute paths, for every file under its root
@@ -507,8 +514,7 @@ export function multiLocalePlugin(options = {}) {
       const ext = extname(path).toLowerCase();
       const isTemplate = ext === ".eta" || ext === ".md";
       const isData = ext === ".json" && isInside(dataDir, path);
-      const isAsset =
-        ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
+      const isAsset = ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
 
       // For assets, reprocess them first
       if (isAsset) {
@@ -528,13 +534,7 @@ export function multiLocalePlugin(options = {}) {
         if (isInside(pagesDir, path)) {
           const rel = relative(pagesDir, path).replaceAll(sep, "/");
           const { key } = parsePageFile(rel, locales);
-          await pageRenderer.rebuildBase(
-            key,
-            localeData,
-            routesConfig,
-            metaData,
-            byBase,
-          );
+          await pageRenderer.rebuildBase(key, localeData, routesConfig, metaData, byBase);
         } else {
           // layout/partials/data: rebuild all pages
           await generatePages();
@@ -563,8 +563,7 @@ export function multiLocalePlugin(options = {}) {
 
       // Determine file type and appropriate action
       const ext = extname(path).toLowerCase();
-      const isAsset =
-        ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
+      const isAsset = ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
 
       // For assets, reprocess them first
       if (isAsset) {
@@ -586,8 +585,7 @@ export function multiLocalePlugin(options = {}) {
 
       // Determine file type and appropriate action
       const ext = extname(path).toLowerCase();
-      const isAsset =
-        ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
+      const isAsset = ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
 
       // For assets, reprocess them to update references
       if (isAsset) {
@@ -626,8 +624,7 @@ export function multiLocalePlugin(options = {}) {
   // HTML goes out as a string, which the dev server's Vite client injection
   // looks for; everything else as bytes, with the type of its extension.
   function sendFile(res, file) {
-    const type =
-      MIME_TYPES[extname(file).toLowerCase()] || "application/octet-stream";
+    const type = MIME_TYPES[extname(file).toLowerCase()] || "application/octet-stream";
     res.setHeader("Content-Type", type);
     res.end(readFileSync(file, type === "text/html" ? "utf8" : undefined));
   }
@@ -662,7 +659,7 @@ export function multiLocalePlugin(options = {}) {
     }
 
     // Load routes configuration for URL matching
-    const routesConfig = loadRoutes();
+    const routesConfig = (currentRoutes ??= loadRoutes());
 
     // Pages are emitted as .html, and links may or may not say so: compare
     // without the extension or a trailing slash.
@@ -688,9 +685,7 @@ export function multiLocalePlugin(options = {}) {
     // Any other file under a locale's folder (webmanifest, 404 page, …)
     const locale = locales.find((l) => urlPath.startsWith(`/${l}/`));
     if (locale) {
-      const file = outputFile(
-        urlPath === `/${locale}/` ? `${urlPath}index.html` : urlPath,
-      );
+      const file = outputFile(urlPath === `/${locale}/` ? `${urlPath}index.html` : urlPath);
       if (file) return sendFile(res, file);
     }
 
