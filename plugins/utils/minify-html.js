@@ -30,8 +30,15 @@ const VERBATIM_ELEMENTS = new Set([
 ]);
 
 export function minifyHtml(html) {
-  let out = "";
+  const out = [];
   let pos = 0;
+  let endsWithSpace = false;
+
+  const emit = (chunk) => {
+    if (!chunk) return;
+    out.push(chunk);
+    endsWithSpace = chunk.endsWith(" ");
+  };
 
   const take = (pattern) => {
     pattern.lastIndex = pos;
@@ -46,25 +53,25 @@ export function minifyHtml(html) {
       // Kept: <!--[if …]> and <!--! license -->, and one that never ends
       const comment = match[0];
       if (/^<!--(?:\[if|!)/i.test(comment) || !comment.endsWith(">")) {
-        out += comment;
+        emit(comment);
       }
     } else if ((match = take(TAG))) {
-      out += match[0];
+      emit(match[0]);
       const name = match[1].toLowerCase();
       if (match[0][1] !== "/" && VERBATIM_ELEMENTS.has(name)) {
         const end = new RegExp(`</${name}(?=[\\s/>])|$`, "gi");
         end.lastIndex = pos;
         const { index } = end.exec(html);
-        out += html.slice(pos, index);
+        emit(html.slice(pos, index));
         pos = index;
       }
     } else if ((match = take(OTHER_MARKUP))) {
-      out += match[0];
+      emit(match[0]);
     } else {
       const text = take(TEXT)[0].replace(WHITESPACE, " ");
       // One space is enough on both sides of a removed comment
-      out += out.endsWith(" ") ? text.replace(/^ /, "") : text;
+      emit(endsWithSpace ? text.replace(/^ /, "") : text);
     }
   }
-  return out.trim();
+  return out.join("").trim();
 }
