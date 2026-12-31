@@ -338,7 +338,7 @@ Leave it off if a template's output depends on something else, such as the curre
 
 - **CSS**: `@import` resolved + concatenated, minified in prod, hashed.
 - **JS**: minified in prod, hashed. Exposed to templates via `<name>Hash` keys in `assetHashes`.
-- **Images** (`png/jpg/jpeg/webp/avif/svg/gif`): in prod, optimized via [sharp](https://sharp.pixelplumbing.com/) (`sharp` is an `optionalDependency` — install if you need image processing) and given a WebP sibling. Encoded in parallel, and kept between builds.
+- **Images** (`png/jpg/jpeg/webp/avif/svg/gif`): in prod, optimized via [sharp](https://sharp.pixelplumbing.com/) and given a WebP sibling. It is installed with the plugin; where it can't be, images are copied as they are and the build says so. Encoded in parallel, and kept between builds.
 
 The mapping logical → physical is exposed as the `manifest` helper.
 
