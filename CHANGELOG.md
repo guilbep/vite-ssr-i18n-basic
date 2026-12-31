@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- An edit to CSS replaces the stylesheet in the open page instead of reloading it, so what you typed or opened stays. A page that has the CSS inline, with `inline_asset()`, still reloads.
+
 ## [3.5.0] – 2026-12-31
 
 ### Added

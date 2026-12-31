@@ -52,6 +52,13 @@ import {
 // Pages written at the same time
 const WRITE_BATCH = 64;
 
+// The watcher's events that make a rebuild
+const EVENT_LABELS = {
+  change: "📝 File changed",
+  add: "➕ File added",
+  unlink: "🗑️  File deleted",
+};
+
 export function multiLocalePlugin(options = {}) {
   const {
     srcDir = "src",
@@ -200,6 +207,7 @@ export function multiLocalePlugin(options = {}) {
   // (manifest, currentOutputDir) close over it here; helpers that need
   // per-render state (t) are added on top of these in page-renderer.
   const manifest = assetProcessor.getManifest();
+  const inlined = new Set(); // Assets that inline_asset() put in a page
 
   const MIME_TYPES = {
     ".webp": "image/webp",
@@ -237,6 +245,7 @@ export function multiLocalePlugin(options = {}) {
     inline_asset: (logicalPath) => {
       const physical = manifest[logicalPath] || logicalPath;
       const fsPath = join(currentOutputDir, physical.replace(/^\//, ""));
+      inlined.add(physical);
       try {
         return readFileSync(fsPath, "utf8");
       } catch (err) {
@@ -448,6 +457,7 @@ export function multiLocalePlugin(options = {}) {
   // Generate all pages for all locales. In development, only find out which
   // there are.
   async function generatePages() {
+    inlined.clear(); // Known again as the pages are rendered
     const localeData = loadLocaleData(locales, dataDir);
     const byBase = discoverPages();
     const routesConfig = loadRoutes(byBase);
@@ -558,44 +568,78 @@ export function multiLocalePlugin(options = {}) {
     const routesFile = resolve("routes.config.json");
     watcher.add(routesFile);
 
+    // After an edit to CSS alone, the browser can replace the stylesheets and
+    // keep the page as it is. False when a page has one of them inline.
+    const readStyles = () => {
+      const dir = join(currentOutputDir, "assets/styles");
+      return new Map(
+        listFiles(dir, [".css"]).map((file) => [
+          `/assets/styles/${file}`,
+          readFileSync(join(dir, file), "utf8"),
+        ]),
+      );
+    };
+    const swapStyles = async () => {
+      const before = readStyles();
+      await assetProcessor.processAssets();
+      const after = readStyles();
+      const edited = [...after.keys()].filter((path) => after.get(path) !== before.get(path));
+      if (edited.some((path) => inlined.has(path))) return false;
+      const timestamp = Date.now();
+      server.ws.send({
+        type: "update",
+        updates: edited.map((path) => ({
+          type: "css-update",
+          path,
+          acceptedPath: path,
+          timestamp,
+        })),
+      });
+      return true;
+    };
+
     // Changes that come together, such as switching to another branch, make
     // one rebuild.
     let changes = new Map();
     const rebuild = async () => {
       const files = [...changes.keys()];
-      for (const [file, label] of changes)
-        console.log(`${label}: ${relative(process.cwd(), file)}`);
+      const onlyStyles = [...changes].every(
+        ([file, event]) =>
+          event === "change" && isInside(`${srcDir}/assets/css`, file) && file.endsWith(".css"),
+      );
+      for (const [file, event] of changes) {
+        console.log(`${EVENT_LABELS[event]}: ${relative(process.cwd(), file)}`);
+      }
       changes = new Map();
+      if (onlyStyles && (await swapStyles())) return;
       if (files.some((file) => isInside(`${srcDir}/assets`, file))) {
         await assetProcessor.processAssets();
       }
       await generatePages();
       server.ws.send({ type: "full-reload" });
     };
-    const changed = (file, label) => {
+    const changed = (file, event) => {
       if (changes.size === 0) enqueue(rebuild);
-      changes.set(file, label);
+      changes.set(file, event);
     };
 
     const version = (file) => {
       const stats = statSync(file, { throwIfNoEntry: false });
       return stats && `${stats.mtimeMs} ${stats.size}`;
     };
-    const onChange = (event, label) =>
+    for (const event of Object.keys(EVENT_LABELS)) {
       // Vite reports absolute paths, for every file under its root
       watcher.on(event, (file) => {
         if (!isSource(file) && resolve(file) !== routesFile) return;
         const before = version(file);
-        changed(file, label);
+        changed(file, event);
         // The file may still be being written, and the watcher ignores what
         // happens to it in the next 50 ms: look again after that.
         setTimeout(() => {
-          if (version(file) !== before) changed(file, label);
+          if (version(file) !== before) changed(file, event);
         }, 60).unref();
       });
-    onChange("change", "📝 File changed");
-    onChange("add", "➕ File added");
-    onChange("unlink", "🗑️  File deleted");
+    }
   }
 
   // A request path mapped to an existing file inside the output dir; null
