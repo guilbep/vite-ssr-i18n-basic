@@ -1,5 +1,5 @@
 // asset-processor.js
-import { join, dirname, basename, extname, resolve } from "path";
+import { join, dirname, basename, extname, relative, resolve, sep } from "path";
 import {
   readFileSync,
   writeFileSync,
@@ -375,7 +375,7 @@ export class AssetProcessor {
       if (!existsSync(filePath)) continue;
       try {
         // Preserve directory structure by calculating relative path
-        const relativePath = filePath.replace(cssBasePath + "/", "");
+        const relativePath = relative(cssBasePath, filePath).replaceAll(sep, "/");
         const dirName = dirname(relativePath);
 
         // Concatenate CSS with its dependencies
@@ -440,7 +440,7 @@ export class AssetProcessor {
       if (!existsSync(jsPath)) continue;
 
       // Preserve directory structure by calculating relative path
-      const relativePath = jsPath.replace(jsBasePath + "/", "");
+      const relativePath = relative(jsBasePath, jsPath).replaceAll(sep, "/");
       const fileName = basename(jsPath);
       const dirName = dirname(relativePath);
       const content = readFileSync(jsPath, "utf8");
@@ -581,7 +581,7 @@ export class AssetProcessor {
     for (const mdPath of mdFiles) {
       if (!existsSync(mdPath)) continue;
 
-      const relativePath = mdPath.replace(markdownBasePath + "/", "");
+      const relativePath = relative(markdownBasePath, mdPath).replaceAll(sep, "/");
       const fileName = basename(mdPath);
       const dirName = dirname(relativePath);
       const content = readFileSync(mdPath, "utf8");
