@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. Format loosely 
 ## [Unreleased]
 
 ### Fixed
+- The dev and preview servers serve files with the type of their extension, and non-HTML files as bytes: webmanifests and PDFs under `/<locale>/` no longer come back as `text/html`, nor fonts and webp under `/assets/` as `text/plain` (#25, #26).
+- `/` is no longer a 500 for a single locale on a prefixed `basePath`, a query string no longer defeats route matching in dev, and the files of locales such as `pt-BR` are served (#26).
 - `linkRewrite: "safety-net"` resolves relative `href`/`src` against the page's folder under its locale's `basePath`, instead of `/<locale>/`. Links and images on nested pages, and on sites with an empty or custom `basePath`, no longer break (#24).
 
 ## [3.3.0] – 2026-10-02

@@ -211,6 +211,20 @@ export function multiLocalePlugin(options = {}) {
     ".ico": "image/x-icon",
     ".woff": "font/woff",
     ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+    ".css": "text/css",
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".html": "text/html",
+    ".txt": "text/plain",
+    ".json": "application/json",
+    ".map": "application/json",
+    ".webmanifest": "application/manifest+json",
+    ".xml": "application/xml",
+    ".pdf": "application/pdf",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
   };
 
   const globals = {
@@ -547,8 +561,6 @@ export function multiLocalePlugin(options = {}) {
     return watcher;
   }
 
-  // Locale routing and asset serving, shared by the dev and preview
-  // servers so a routing change cannot miss one of them.
   // A request path mapped to an existing file inside the output dir; null
   // when it can't be decoded or resolves anywhere else, so the request
   // falls through instead of reading arbitrary files.
@@ -560,137 +572,82 @@ export function multiLocalePlugin(options = {}) {
     } catch {
       return null;
     }
+    // Node's fs throws on a null byte instead of reporting a missing file
+    if (decoded.includes("\0")) return null;
     const file = resolve(root, `.${decoded}`);
-    return file.startsWith(root + sep) && existsSync(file) ? file : null;
+    if (!file.startsWith(root + sep)) return null;
+    return statSync(file, { throwIfNoEntry: false })?.isFile() ? file : null;
   }
 
+  // HTML goes out as a string, which the dev server's Vite client injection
+  // looks for; everything else as bytes, with the type of its extension.
+  function sendFile(res, file) {
+    const type =
+      MIME_TYPES[extname(file).toLowerCase()] || "application/octet-stream";
+    res.setHeader("Content-Type", type);
+    res.end(readFileSync(file, type === "text/html" ? "utf8" : undefined));
+  }
+
+  // Locale routing and asset serving, shared by the dev and preview
+  // servers so a routing change cannot miss one of them.
   function routeMiddleware(req, res, next) {
-    const url = req.url;
+    const urlPath = req.url.split("?")[0];
 
     // Serve shared assets from /assets/ - prevent locale prefixing
-    if (url.startsWith("/assets/")) {
-      const assetPath = outputFile(url);
-      if (assetPath) {
-        const content = readFileSync(assetPath);
-        const ext = extname(assetPath);
-        const mimeTypes = {
-          ".css": "text/css",
-          ".js": "text/javascript",
-          ".svg": "image/svg+xml",
-          ".png": "image/png",
-          ".jpg": "image/jpeg",
-        };
-        res.setHeader("Content-Type", mimeTypes[ext] || "text/plain");
+    if (urlPath.startsWith("/assets/")) {
+      const file = outputFile(urlPath);
+      if (file) {
         res.setHeader("Cache-Control", "public, max-age=31536000"); // 1 year cache
-        res.end(content);
-        return;
+        return sendFile(res, file);
       }
     }
 
     // Images copied next to the pages sit under a locale's basePath,
     // possibly "": serve them before the locale fallback claims them.
-    const urlPath = url.split("?")[0];
     const ext = extname(urlPath).toLowerCase();
     if (OPTIMIZABLE_IMAGE_EXTENSIONS.includes(ext)) {
       const file = outputFile(urlPath);
-      if (file) {
-        res.setHeader("Content-Type", MIME_TYPES[ext]);
-        res.end(readFileSync(file));
-        return;
-      }
+      if (file) return sendFile(res, file);
     }
 
-    // If requesting root, serve the redirect page
-    if (url === "/" || url === "/index.html") {
-      const redirectHtml = readFileSync(
-        `${currentOutputDir}/index.html`,
-        "utf8",
-      );
-      res.setHeader("Content-Type", "text/html");
-      res.end(redirectHtml);
-      return;
+    // The root redirect, or a page routed to /. A single locale on a
+    // prefixed basePath has neither: the request falls through.
+    if (urlPath === "/" || urlPath === "/index.html") {
+      const file = outputFile("/index.html");
+      if (file) return sendFile(res, file);
     }
 
     // Load routes configuration for URL matching
     const routesConfig = loadRoutes();
-    const routesList = routesConfig.routes || [];
+
+    // Pages are emitted as .html, and links may or may not say so: compare
+    // without the extension or a trailing slash.
+    const bare = (path) => path.replace(/\/$/, "").replace(/\.html$/, "");
 
     // Try to match the URL to a route in any locale
     for (const locale of locales) {
-      for (const route of routesList) {
-        // Get the actual path for this locale
+      for (const route of routesConfig.routes) {
         const routePath = getRoutePath(route.key, locale, routesConfig);
-        if (!routePath) continue;
+        if (!routePath || bare(routePath) !== bare(urlPath)) continue;
 
-        // Check if URL matches this route (with or without trailing slash)
-        const cleanRoutePath = routePath.replace(/\/$/, "");
-        const cleanUrlPath = url.replace(/\/$/, "");
+        // Convert route path to file path using same logic as renderOne
+        let filePath = routePath.replace(/^\//, "").replace(/\/$/, "");
+        if (!filePath) filePath = "index";
+        if (locales.includes(filePath)) filePath += "/index";
+        if (!filePath.endsWith(".html")) filePath += ".html";
 
-        // Pages are emitted as .html, and links to them say so
-        if (
-          cleanRoutePath === cleanUrlPath ||
-          `${cleanRoutePath}.html` === cleanUrlPath
-        ) {
-          // Convert route path to file path using same logic as renderOne
-          let filePath = routePath.replace(/^\//, "").replace(/\/$/, "");
-          if (!filePath) filePath = "index";
-
-          // For index routes, place them in the locale directory structure
-          if (locales.includes(filePath)) {
-            filePath = filePath + "/index";
-          }
-
-          if (!filePath.endsWith(".html")) filePath += ".html";
-
-          const fullPath = join(currentOutputDir, filePath);
-          if (existsSync(fullPath)) {
-            const html = readFileSync(fullPath, "utf8");
-            res.setHeader("Content-Type", "text/html");
-            res.end(html);
-            return;
-          }
-        }
-
-        // Also check if URL matches route path without .html extension
-        if (!url.endsWith(".html")) {
-          const urlWithHtml = url + ".html";
-          if (cleanRoutePath === urlWithHtml.replace(/\/$/, "")) {
-            // Convert route path to file path using same logic as renderOne
-            let filePath = routePath.replace(/^\//, "").replace(/\/$/, "");
-            if (!filePath) filePath = "index";
-
-            // For index routes, place them in the locale directory structure
-            if (locales.includes(filePath)) {
-              filePath = filePath + "/index";
-            }
-
-            if (!filePath.endsWith(".html")) filePath += ".html";
-
-            const fullPath = join(currentOutputDir, filePath);
-            if (existsSync(fullPath)) {
-              const html = readFileSync(fullPath, "utf8");
-              res.setHeader("Content-Type", "text/html");
-              res.end(html);
-              return;
-            }
-          }
-        }
+        const fullPath = join(currentOutputDir, filePath);
+        if (existsSync(fullPath)) return sendFile(res, fullPath);
       }
     }
 
-    // Legacy fallback: If requesting a locale-specific page with old structure
-    const localeMatch = url.match(/^\/([a-z]{2})\/(.*)/);
-    if (localeMatch) {
-      const [, locale, path] = localeMatch;
-      if (locales.includes(locale)) {
-        const filePath = outputFile(`/${locale}/${path || "index.html"}`);
-        if (filePath) {
-          const html = readFileSync(filePath, "utf8");
-          res.setHeader("Content-Type", "text/html");
-          res.end(html);
-          return;
-        }
-      }
+    // Any other file under a locale's folder (webmanifest, 404 page, …)
+    const locale = locales.find((l) => urlPath.startsWith(`/${l}/`));
+    if (locale) {
+      const file = outputFile(
+        urlPath === `/${locale}/` ? `${urlPath}index.html` : urlPath,
+      );
+      if (file) return sendFile(res, file);
     }
 
     next();
