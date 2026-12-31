@@ -60,7 +60,8 @@ export class PageRenderer {
     return prev !== m;
   }
 
-  // Render one page for a specific locale
+  // Render one page for a specific locale. Returns the path of its file in
+  // the output directory, or undefined when the page has no route.
   async renderOne({
     relTemplate,
     baseRel,
@@ -225,6 +226,7 @@ export class PageRenderer {
       }
       console.error(`  ✗ Error rendering ${routePath}:`, err.message);
     }
+    return filePath;
   }
 
   // Rebuild specific base page for incremental builds

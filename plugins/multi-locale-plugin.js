@@ -102,6 +102,7 @@ export function multiLocalePlugin(options = {}) {
   let server = null;
   let isProduction = false;
   let currentOutputDir = outputDir; // Will be set based on mode
+  let cacheDir = null; // Vite's cacheDir, set in configResolved
 
   // Initialize component modules with correct output directory
   const assetProcessor = new AssetProcessor({
@@ -363,6 +364,37 @@ export function multiLocalePlugin(options = {}) {
     }
   }
 
+  // Delete the pages an earlier run emitted that this one did not: removed,
+  // renamed or rerouted. Only files the plugin wrote itself are candidates;
+  // the list lives in Vite's cache directory, not in the deployed output.
+  function removeStalePages(emitted) {
+    if (!cacheDir) return;
+    const listFile = join(cacheDir, "multi-locale-pages.json");
+    const root = resolve(currentOutputDir);
+    let lists = {};
+    try {
+      lists = JSON.parse(readFileSync(listFile, "utf8"));
+    } catch {
+      // First run, or the cache was cleared: nothing to compare with
+    }
+    // Some file systems ignore case: About.html may be the new about.html
+    const current = new Set(emitted.map((file) => file.toLowerCase()));
+    for (const file of lists[root] ?? []) {
+      const path = resolve(root, file);
+      if (
+        current.has(file.toLowerCase()) ||
+        !path.startsWith(root + sep) ||
+        existsSync(join("public", file))
+      ) {
+        continue;
+      }
+      rmSync(path, { force: true });
+      console.log(`  🗑️  ${file} (page no longer exists)`);
+    }
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(listFile, JSON.stringify({ ...lists, [root]: emitted }));
+  }
+
   // Generate all pages for all locales
   async function generatePages() {
     const localeData = loadLocaleData(locales, dataDir);
@@ -378,11 +410,12 @@ export function multiLocalePlugin(options = {}) {
     notFoundGenerator.setAssetHashes(assetHashes);
 
     // Render pages
+    const emitted = [];
     for (const [pageKey, entry] of byBase) {
       for (const locale of locales) {
         const relTemplate = entry.variants[locale] || entry.default; // fallback
         if (!relTemplate) continue; // no default: skip
-        await pageRenderer.renderOne({
+        const file = await pageRenderer.renderOne({
           relTemplate,
           pageKey,
           locale,
@@ -391,8 +424,11 @@ export function multiLocalePlugin(options = {}) {
           routesConfig,
           metaData,
         });
+        if (file) emitted.push(file);
       }
     }
+    // Before the generators below, which may write to the same paths
+    removeStalePages(emitted);
     copyPageAssets(routesConfig);
 
     if (emitRootRedirect) {
@@ -671,6 +707,7 @@ export function multiLocalePlugin(options = {}) {
       // - preview: command='serve', mode='production'
       // - build: command='build', mode='production'
       isProduction = config.mode === "production";
+      cacheDir = config.cacheDir;
       // Without it every include() re-reads and recompiles its partial on
       // every page: a nav partial cost ~0.1 s per build on 387 pages.
       eta.configure({ cache: isProduction });

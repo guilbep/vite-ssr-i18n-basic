@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. Format loosely 
 ### Changed
 - The dev server rebuilds on Vite's own file watcher (`server.watch` options apply) instead of a second one; the `chokidar` dependency is gone (#29).
 - `minifyHtml` uses a small built-in minifier instead of `html-minifier-terser`, about 45 times faster. It removes comments and collapses whitespace, and no longer touches attributes, inline scripts or inline styles (#34).
+- Pages that were removed, renamed or rerouted since the last build are deleted from the output directory. Only pages the plugin wrote are deleted (#41).
 
 ### Removed
 - Dependencies `html-minifier-terser` and `glob`. The undocumented `cssPattern`, `jsPattern` and `imagePattern` options of `AssetProcessor` (`vite-ssr-i18n-basic/utils/asset-processor`) went with `glob`; the plugin never set them (#34, #35).
