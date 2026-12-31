@@ -230,7 +230,12 @@ createMultiLocalePlugin({
 </ul>
 ```
 
-A Markdown page can show it too, with `eta: true` in its frontmatter: `<%~ include('/partials/posts') %>`. Leave no empty line in the partial then, as Markdown would end the HTML there.
+To show it in the middle of a Markdown page, put a marker there, such as `<!-- posts -->`, and give the page a layout (`layout: /layouts/blog`) that replaces it:
+
+```eta
+<% layout('/layouts/main') %>
+<%~ body.replace('<!-- posts -->', () => include('/partials/posts')) %>
+```
 
 An [incremental build](#incremental-builds) always renders the pages that use `pagesIn` again.
 

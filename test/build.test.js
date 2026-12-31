@@ -432,7 +432,12 @@ test("a page lists the Markdown pages in a folder", async (t) => {
   );
   site.write(
     "src/pages/blog.md",
-    "---\neta: true\n---\n# Blog\n\n<%~ include('/partials/posts') %>\n",
+    "---\nlayout: /layouts/blog\n---\n# Blog\n\n<!-- posts -->\n\nMore\n",
+  );
+  site.write(
+    "src/layouts/blog.eta",
+    `<% layout('/layouts/main') %>
+<%~ body.replace('<!-- posts -->', () => include('/partials/posts')) %>`,
   );
   site.write("src/pages/blog/a.md", "---\ndate: 2026-01-02\n---\n# From the heading\n");
   site.write("src/pages/blog/b.md", "---\ntitle: Newest & best\ndate: 2026-10-01\n---\nText\n");
