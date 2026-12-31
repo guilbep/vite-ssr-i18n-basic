@@ -2,7 +2,6 @@ name: Quality
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
@@ -15,29 +14,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Test
+  one-runner:
+    name: Experiment, all Node versions on one runner
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look around
+        run: nproc; ls /opt/hostedtoolcache/node; node -v; npm -v
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run lint
+      - name: Tests in parallel
+        run: |
+          for v in /opt/hostedtoolcache/node/*/x64/bin/node; do
+            ( "$v" -v; time "$v" --test "test/*.test.js" | grep -E "^# (pass|fail)|^not ok" ) > "/tmp/$(echo $v | tr / _)" 2>&1 &
+          done
+          time wait; cat /tmp/_opt*
+  test:
+    name: ${{ matrix.os }}, Node ${{ matrix.node }}, Vite ${{ matrix.vite }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
-        node-version: ['22.x', '24.x', '26.x']
+        include:
+          - { os: ubuntu-latest, node: 22.12.0, vite: 5 }
+          - { os: ubuntu-latest, node: 24.x, vite: 6 }
+          - { os: ubuntu-latest, node: 24.x, vite: 7 }
+          - { os: windows-latest, node: 24.x, vite: 8 }
+          - { os: macos-latest, node: 24.x, vite: 8 }
     steps:
       - uses: actions/checkout@v4
-
-      # No npm cache: restoring and saving it takes longer than the install
-      - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
-
-      - name: Install dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-
-      - name: Lint and check formatting
-        if: matrix.node-version == '24.x'
-        run: npm run lint
-
-      - name: Test
-        run: npm test
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund vite@${{ matrix.vite }}
+        if: matrix.vite != 8
+      - run: npm test
