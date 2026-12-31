@@ -6,6 +6,7 @@ import { createRequire } from "module";
 import { fileURLToPath } from "url";
 import { Marked } from "marked";
 import { contentKey, TextCache } from "./cache.js";
+import { highlightCode, highlighterVersion } from "./highlight.js";
 
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
@@ -62,6 +63,10 @@ export class MarkdownRenderer {
     this.ahead = new Map(); // file => what readAhead() read
     this.page = {}; // last file read, and what was parsed from it
 
+    // true for highlight.js, or a function (code, language) => HTML
+    this.highlight = options.highlight ?? false;
+    const highlight = this.highlight === true ? highlightCode : this.highlight;
+
     const ids = this.ids;
     this.marked = new Marked({ gfm: true });
     // Built-ins first: extensions registered after them take precedence.
@@ -74,6 +79,13 @@ export class MarkdownRenderer {
           for (let n = 1; ids.has(id); n++) id = `${base}-${n}`;
           ids.add(id);
           return `<h${depth} id="${id}">${inner}</h${depth}>\n`;
+        },
+        code({ text, lang }) {
+          const language = lang?.match(/^[\w+#.-]+/)?.[0];
+          const html = highlight && language ? highlight(text, language) : undefined;
+          if (html === undefined) return false; // go on with the default renderer
+          if (html.startsWith("<pre")) return `${html}\n`; // a block of its own
+          return `<pre><code class="hljs language-${language}">${html}\n</code></pre>\n`;
         },
       },
     });
@@ -97,8 +109,8 @@ export class MarkdownRenderer {
           },
     );
     this.marked.use(...extensions);
-    // An extension can read anything: no key would tell when it changed
-    this.cacheable = extensions.length === 0;
+    // These can read anything: no key would tell when they changed
+    this.cacheable = extensions.length === 0 && typeof this.highlight !== "function";
   }
 
   // Keep the HTML of each Markdown source from one build to the next
@@ -106,6 +118,7 @@ export class MarkdownRenderer {
     if (!this.cacheable) return;
     const files = [fileURLToPath(import.meta.url), require.resolve("marked")];
     const code = files.map((path) => readFileSync(path, "utf8"));
+    if (this.highlight) code.push(highlighterVersion());
     this.cache = new TextCache(file, contentKey(code.join("")));
   }
 

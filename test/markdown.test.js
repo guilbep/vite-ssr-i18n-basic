@@ -122,3 +122,28 @@ test("a Markdown source is parsed once until it, or the parser, changes", (t) =>
   writeFileSync(file, "{ broken");
   assert.deepEqual(build("# A"), [1, first]);
 });
+
+test("code is highlighted when asked for", () => {
+  const html = (options, source) => new MarkdownRenderer(options).parse(source);
+  const js = "```js title=x\nconst a = '<b>';\n```";
+  assert.match(html({}, js), /^<pre><code class="language-js">const a = &#39;&lt;b&gt;&#39;;/);
+  assert.equal(
+    html({ highlight: true }, js),
+    '<pre><code class="hljs language-js"><span class="hljs-keyword">const</span> a = ' +
+      '<span class="hljs-string">&#x27;&lt;b&gt;&#x27;</span>;\n</code></pre>\n',
+  );
+  // One that is not among the common languages, then none and an unknown one
+  assert.match(html({ highlight: true }, "```elixir\ndef a, do: 1\n```"), /hljs-keyword/);
+  for (const source of ["```\na < b\n```", "    a < b", "```nope\na < b\n```"]) {
+    assert.equal(html({ highlight: true }, source), html({}, source));
+  }
+
+  const highlight = (code, language) =>
+    ({ a: `<i>${code}</i>`, b: `<pre class="mine">${code}</pre>` })[language];
+  assert.equal(
+    html({ highlight }, "```a\nx\n```"),
+    '<pre><code class="hljs language-a"><i>x</i>\n</code></pre>\n',
+  );
+  assert.equal(html({ highlight }, "```b\nx\n```"), '<pre class="mine">x</pre>\n');
+  assert.equal(html({ highlight }, "```c\nx\n```"), html({}, "```c\nx\n```"));
+});

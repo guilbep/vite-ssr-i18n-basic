@@ -45,6 +45,7 @@ import { MarkdownRenderer } from "./utils/markdown.js";
 import { listFiles } from "./utils/files.js";
 import { BuildState, siteKey } from "./utils/build-state.js";
 import { contentKey } from "./utils/cache.js";
+import { highlighterVersion } from "./utils/highlight.js";
 import { SiteChecks, formatProblems } from "./utils/site-checks.js";
 import {
   parsePageFile,
@@ -93,7 +94,7 @@ export function multiLocalePlugin(options = {}) {
     minifyHtml = true,
     checks = "warn", // Missing translations and broken links: "warn", "error" or false
     incremental = false, // Production builds skip the pages that did not change
-    markdown = {}, // { layout, eta, extensions } for .md pages
+    markdown = {}, // { layout, eta, highlight, extensions } for .md pages
   } = options;
 
   // Checked when a build or dev server starts, not when vite.config.js
@@ -446,10 +447,10 @@ export function multiLocalePlugin(options = {}) {
           ready.push(batch);
           continue;
         }
-        const parsed = run(
-          "parse",
-          todo.map((page) => page.body),
-        ).then((contents) => {
+        const parsed = run("parse", {
+          sources: todo.map((page) => page.body),
+          highlight: markdown.highlight,
+        }).then((contents) => {
           contents?.forEach((content, n) => markdown.cache.set(todo[n].key, content));
           parsing.delete(parsed);
           ready.push(batch);
@@ -485,7 +486,14 @@ export function multiLocalePlugin(options = {}) {
   async function renderChangedPages(pages) {
     const { localeData, routesConfig, metaData } = pages[0] ?? {};
     const site = siteKey({
-      values: [localeData, routesConfig, metaData, manifest, assetProcessor.getAssetHashes()],
+      values: [
+        localeData,
+        routesConfig,
+        metaData,
+        manifest,
+        assetProcessor.getAssetHashes(),
+        markdown.highlight === true && highlighterVersion(),
+      ],
       paths: configFiles,
       templates: [[srcDir, [".eta"]]],
       // Files a template may inline, or whose existence matters to links
