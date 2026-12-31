@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Breaking
+
+- Markdown is parsed with [md4w](https://github.com/ije/md4w), which was an option in 3.7.0: large sites build much faster. `marked` is no longer installed with the plugin. **If your site uses `markdown.extensions`, run `npm install -D marked`**, and nothing changes for it. Other pages look the same, except that `a~~b~~c` inside a word stays as written. Task lists get classes. `markdown.parser: "marked"` goes back.
+
 ## [3.7.0] – 2026-12-31
 
 ### Added

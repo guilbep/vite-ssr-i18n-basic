@@ -1,29 +1,16 @@
-// md4w.js: Markdown to HTML with md4w (the C parser md4c, as WebAssembly), if
-// the site has installed it.
+// md4w.js: Markdown to HTML with md4w (the C parser md4c, as WebAssembly).
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { join } from "node:path";
-import { sitePackageDir } from "./site-packages.js";
+import { initWasm, mdToHtml, ParseFlags as flag } from "md4w";
 
-const require = createRequire(import.meta.url);
+const packageFile = (path) => new URL(path, import.meta.resolve("md4w"));
 
-let folder;
-function md4wDir() {
-  folder ??= sitePackageDir("md4w");
-  if (!folder) throw new Error('markdown.parser: "md4w" needs a package: npm install -D md4w');
-  return folder;
-}
-
-export function md4wVersion() {
-  return JSON.parse(readFileSync(join(md4wDir(), "package.json"), "utf8")).version;
-}
+export const md4wVersion = () =>
+  JSON.parse(readFileSync(packageFile("../package.json"), "utf8")).version;
 
 let toHtml;
 function load() {
-  // Not its index.js: that one can only load the WebAssembly asynchronously,
-  // and from a path without spaces
-  const { initWasm, mdToHtml, ParseFlags: flag } = require(join(md4wDir(), "js/md4w.js"));
-  initWasm(new WebAssembly.Module(readFileSync(join(md4wDir(), "js/md4w-fast.wasm"))));
+  // Its own init() is asynchronous, and fails when the path has a space
+  initWasm(new WebAssembly.Module(readFileSync(packageFile("md4w-fast.wasm"))));
   // What GitHub does. Its own defaults take `#tag` for a heading.
   const parseFlags =
     flag.TABLES |

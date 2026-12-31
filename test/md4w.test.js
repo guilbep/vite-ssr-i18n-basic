@@ -4,8 +4,8 @@ import { createSite } from "./helpers.js";
 import { MarkdownRenderer } from "../plugins/utils/markdown.js";
 import { JOBS } from "../plugins/utils/page-jobs.js";
 
-const html = (source, options) =>
-  new MarkdownRenderer({ parser: "md4w", ...options }).parse(source);
+const html = (source, options) => new MarkdownRenderer(options).parse(source);
+const withMarked = (source, options) => html(source, { parser: "marked", ...options });
 // Written differently, but the same to a browser
 const same = (text) =>
   text
@@ -32,7 +32,7 @@ test("md4w gives the same page as marked", () => {
     '<div class="x">\n\n**b**\n\n</div>\n\na <b>c</b>',
   ];
   for (const source of sources) {
-    assert.equal(same(html(source)), same(new MarkdownRenderer().parse(source)), source);
+    assert.equal(same(html(source)), same(withMarked(source)), source);
   }
   assert.match(html("- [x] a\n- [ ] b"), /checked.*a<[^]*disabled>b/);
 });
@@ -40,10 +40,7 @@ test("md4w gives the same page as marked", () => {
 test("md4w code is highlighted", () => {
   const js = "- a\n\n  ```js\n  const a = '<b>' && \"\\|\";\n  ```\n";
   for (const highlight of [true, (code, lang) => `<pre class="${lang}">${code.length}</pre>`]) {
-    assert.equal(
-      same(html(js, { highlight })),
-      same(new MarkdownRenderer({ highlight }).parse(js)),
-    );
+    assert.equal(same(html(js, { highlight })), same(withMarked(js, { highlight })));
   }
   // An empty block stays, as does one in an unknown language
   assert.match(html("```js\n```", { highlight: true }), /^<pre><code class="hljs language-js">/);
@@ -53,11 +50,11 @@ test("md4w code is highlighted", () => {
 });
 
 test("options that md4w cannot take are refused", () => {
-  assert.throws(() => html("", { extensions: [{}] }), /extensions are for marked/);
+  assert.throws(() => html("", { parser: "md4w", extensions: [{}] }), /extensions are for marked/);
   assert.throws(() => html("", { parser: "md5w" }), /"md5w" is not "marked" or "md4w"/);
 });
 
-test("a site is built with md4w, also by the workers", async (t) => {
+test("a site is built with either parser, also by the workers", async (t) => {
   const site = createSite(t, "demo");
   site.write("src/pages/mail.md", "# Mail\n\nTo [us](about.md): me@example.com\n\n~a~ a~b~c");
   const build = async () => {
@@ -66,15 +63,15 @@ test("a site is built with md4w, also by the workers", async (t) => {
     return same(site.read("dist/en/mail.html"));
   };
   const before = await build();
-  assert.match(before, /a<del>b<\/del>c/);
+  assert.match(before, /a~b~c/);
   const plugin = "createMultiLocalePlugin({";
-  site.edit("vite.config.js", plugin, `${plugin} markdown: { parser: "md4w" },`);
+  site.edit("vite.config.js", plugin, `${plugin} markdown: { parser: "marked" },`);
   // Nor is it taken from the cache of the other parser
-  assert.equal(await build(), before.replace("a<del>b</del>c", "a~b~c"));
+  assert.equal(await build(), before.replace("a~b~c", "a<del>b</del>c"));
 
   const sources = ["# A\n\nwww.a.b", "# A\n\n~3 or ~4"];
   assert.deepEqual(
-    await JOBS.parse({ sources, parser: "md4w" }),
+    await JOBS.parse({ sources }),
     sources.map((source) => html(source)),
   );
 });

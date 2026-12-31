@@ -8,7 +8,7 @@ A Vite plugin that turns [Eta](https://eta.js.org/) templates + locale JSON file
 - **i18n without repeating templates:** write a page once, get it in every locale.
 - **Markdown inside your templates:** `.md` files render straight into an Eta layout.
 - **Fast:** 2,000 Markdown pages build in 0.8 s, and in 0.3 s after an edit. See [how it compares](#speed) with Hugo, Eleventy, Astro, VitePress and Zensical.
-- **Few dependencies:** `eta`, `marked` and `yaml`, none of which has dependencies of its own, plus `sharp` if you want image optimisation.
+- **Few dependencies:** `eta`, `md4w` and `yaml`, none of which has dependencies of its own, plus `sharp` if you want image optimisation.
 
 Designed to be light: the [demo site](./src) ships under 8 KB total transfer per locale.
 
@@ -211,31 +211,32 @@ createMultiLocalePlugin({
     layout: "/layouts/main",
     eta: false,
     highlight: false, // see below
-    parser: "marked", // or "md4w", see below
-    extensions: [], // passed to marked.use(), after the built-ins
+    extensions: [], // for marked, see below
+    parser: "md4w", // or "marked", the default with extensions
   },
 });
 ```
 
-### A faster parser
+### Extensions
 
-[md4w](https://github.com/ije/md4w) is a parser written in C and compiled to WebAssembly. Large sites build much faster with it (see [Speed](#speed)). Install it, and turn it on:
+Markdown is parsed by [md4w](https://github.com/ije/md4w), which is written in C and compiled to WebAssembly: it is most of the reason why large sites build [fast](#speed). It has no extensions. For those, install [marked](https://marked.js.org/), which is then used instead:
 
 ```bash
-npm install -D md4w
+npm install -D marked
 ```
 
 ```js
-createMultiLocalePlugin({ markdown: { parser: "md4w" } });
+import footnote from "marked-footnote";
+
+createMultiLocalePlugin({ markdown: { extensions: [footnote()] } });
 ```
 
-Pages look the same, headings keep their ids, and `highlight` works as before. The differences:
+`parser: "marked"` uses it without extensions. Pages look the same with both, and headings have the same ids. The differences with md4w:
 
-- `extensions` do not work: they are for `marked`.
 - Strikethrough inside a word, such as `a~~b~~c`, stays as it is written.
 - Task lists get the classes `task-list-item` and `task-list-item-checkbox`.
 
-It is not the default because it is precompiled code, which is harder to review than JavaScript, and because it has a single maintainer.
+md4w is pinned to one exact version, as precompiled code is harder to review than JavaScript.
 
 ### Code highlighting
 

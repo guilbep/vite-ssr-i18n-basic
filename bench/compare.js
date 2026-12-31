@@ -68,7 +68,7 @@ const page = (title, body, en, fr, lang) =>
 // the site, `clean` what "first" removes, and `run` the build.
 const tools = {
   "vite-ssr-i18n-basic": {
-    npm: ["vite", "md4w"],
+    npm: ["vite", "marked"],
     pages: (i, l) => `src/pages/page-${i}${l === "fr" ? ".fr" : ""}.md`,
     files: {
       "src/layouts/main.eta": page(
@@ -337,8 +337,8 @@ const attempt = (label, name, env) => {
 for (const name of names) {
   attempt(name, name);
   if (name === "vite-ssr-i18n-basic") {
-    attempt(`${name}, md4w`, name, { PARSER: "md4w" });
-    attempt(`${name}, md4w, incremental`, name, { PARSER: "md4w", INCREMENTAL: "1" });
+    attempt(`${name}, incremental`, name, { INCREMENTAL: "1" });
+    attempt(`${name}, marked`, name, { PARSER: "marked" });
   }
 }
 writeFileSync(join(root, "results.json"), JSON.stringify(results));
