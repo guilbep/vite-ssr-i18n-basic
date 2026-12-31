@@ -1,4 +1,5 @@
 {
+  "description": "A demo of vite-ssr-i18n-basic: one set of templates, several languages.",
   "title": "My Website",
   "siteName": "My Website",
   "locale": "en",

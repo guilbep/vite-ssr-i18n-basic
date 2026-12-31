@@ -53,6 +53,12 @@ for (const mode of ["dev", "preview"]) {
       assert.equal(res.headers.get("cache-control"), expected);
     });
 
+    await t.test("answers an unknown URL with a 404", async () => {
+      for (const path of ["/robots.txt", "/en/unknown", "/unknown"]) {
+        assert.equal((await fetch(url + path, { headers: { accept: "text/html" } })).status, 404);
+      }
+    });
+
     await t.test("serves nothing from outside the output directory", async () => {
       site.write("secret.txt", "outside-output-file");
       for (const path of ["/assets/%2e%2e/%2e%2e/secret.txt", "/en/../../secret.txt"]) {

@@ -1,4 +1,5 @@
 {
+  "description": "Une démo de vite-ssr-i18n-basic : un seul jeu de modèles, plusieurs langues.",
   "title": "Mon site Web",
   "siteName": "Mon site Web",
   "locale": "fr",
