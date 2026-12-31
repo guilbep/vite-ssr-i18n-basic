@@ -28,8 +28,9 @@ export function minifyCss(css) {
   const collapse = (part) =>
     part
       .replace(/\s+/g, " ")
-      .replace(/;\s*}/g, "}")
-      .replace(/([{;,:])\s+/g, "$1");
+      .replace(/;?\s*}\s*/g, "}")
+      .replace(/\s*{\s*/g, "{")
+      .replace(/([;,:])\s+/g, "$1");
   const kept = [];
   return collapse(
     css.replace(COMMENT_OR_VERBATIM, (_, verbatim) =>

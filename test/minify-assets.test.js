@@ -39,16 +39,16 @@ test("minifyJs accepts modules and rejects invalid code", async () => {
 
 test("minifyCss", () => {
   const cases = [
-    ["a , b {\n  color : red;\n}\n", "a ,b {color :red}"],
-    ["/* don't */ a { b: c; } /* it's */", "a {b:c}"],
-    ['a::after { content: "a;  }  /* x */"; }', 'a::after {content:"a;  }  /* x */"}'],
+    ["a , b {\n  color : red;\n}\n", "a ,b{color :red}"],
+    ["/* don't */ a { b: c; } /* it's */", "a{b:c}"],
+    ['a::after { content: "a;  }  /* x */"; }', 'a::after{content:"a;  }  /* x */"}'],
     [
       "a { background: url(data:image/svg+xml;utf8,a: b); }",
-      "a {background:url(data:image/svg+xml;utf8,a: b)}",
+      "a{background:url(data:image/svg+xml;utf8,a: b)}",
     ],
     [
       "@media (min-width: 1px) and (max-width: 2px) { a :hover { width: calc(1px + 2px) } }",
-      "@media (min-width:1px) and (max-width:2px) {a :hover {width:calc(1px + 2px) } }",
+      "@media (min-width:1px) and (max-width:2px){a :hover{width:calc(1px + 2px)}}",
     ],
   ];
   for (const [input, expected] of cases) assert.equal(minifyCss(input), expected);

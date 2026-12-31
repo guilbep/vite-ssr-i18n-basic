@@ -68,6 +68,11 @@ test("demo", { concurrency: true }, async (t) => {
 
   await t.test("never shows a key for a missing translation", () => {
     has(site.read("dist/en/404.html"), "<title>404 - Page Not Found</title>");
+    assert.doesNotMatch(
+      site.read("dist/en/404.html"),
+      /stylesheet/,
+      "links to files we do not have",
+    );
     const manifest = JSON.parse(site.read("dist/en/site.webmanifest"));
     assert.equal(manifest.name, "Website");
   });
@@ -362,4 +367,30 @@ test("a build finds missing translations and broken links", async (t) => {
     assert.ok(!ok);
     for (const problem of expected) assert.match(log, problem);
   });
+});
+
+test("images that share a name do not delete each other", async (t) => {
+  const site = createSite(t, "demo");
+  const image = (color) =>
+    sharp({ create: { width: 32, height: 32, channels: 3, background: color } });
+  site.write("src/assets/images/photo.jpg", await image("red").jpeg().toBuffer());
+  site.write("src/assets/images/photo.webp", await image("blue").webp().toBuffer());
+  site.write("src/assets/images/photo.png", await image("green").png().toBuffer());
+  site.write("src/assets/images/photo.big.png", await image("white").png().toBuffer());
+  for (const color of ["red", "yellow"]) {
+    site.write("src/assets/images/photo.jpg", await image(color).jpeg().toBuffer());
+    await built(site);
+    const manifest = JSON.parse(site.read("dist/asset-manifest.json"));
+    const images = Object.values(manifest).filter((path) => path.includes("photo"));
+    assert.equal(images.length, 5, "a jpg, a webp, a png, and photo.big as png and webp");
+    for (const path of images) assert.ok(site.exists(`dist${path}`), `${path} is missing`);
+    // Of the earlier build, nothing is left
+    assert.equal(
+      readdirSync(site.path("dist/assets/images")).filter((file) => file.startsWith("photo"))
+        .length,
+      5,
+    );
+    const own = await sharp(site.path(`dist${manifest["/assets/images/photo.webp"]}`)).stats();
+    assert.equal(own.dominant.b > own.dominant.r, true, "the .webp made by hand");
+  }
 });
