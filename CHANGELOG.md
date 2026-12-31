@@ -6,12 +6,13 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Changed
 - The dev server rebuilds on Vite's own file watcher (`server.watch` options apply) instead of a second one; the `chokidar` dependency is gone (#29).
-- `minifyHtml` uses a small built-in minifier instead of `html-minifier-terser`, about 6 times faster. It removes comments and collapses whitespace, and no longer touches attributes, inline scripts or inline styles (#34).
+- `minifyHtml` uses a small built-in minifier instead of `html-minifier-terser`, about 45 times faster. It removes comments and collapses whitespace, and no longer touches attributes, inline scripts or inline styles (#34).
 
 ### Removed
 - Dependencies `html-minifier-terser` and `glob`. The undocumented `cssPattern`, `jsPattern` and `imagePattern` options of `AssetProcessor` (`vite-ssr-i18n-basic/utils/asset-processor`) went with `glob`; the plugin never set them (#34, #35).
 
 ### Fixed
+- **JS assets survive the production build.** The minifier cut everything after `//`, including in `"https://…"`, and joined lines that relied on their line ends. JS now goes through the minifier Vite ships, and CSS strings and `url()` are left alone (#44).
 - The dev and preview servers serve files with the type of their extension, and non-HTML files as bytes: webmanifests and PDFs under `/<locale>/` no longer come back as `text/html`, nor fonts and webp under `/assets/` as `text/plain` (#25, #26).
 - `/` is no longer a 500 for a single locale on a prefixed `basePath`, a query string no longer defeats route matching in dev, and the files of locales such as `pt-BR` are served (#26).
 - `linkRewrite: "safety-net"` resolves relative `href`/`src` against the page's folder under its locale's `basePath`, instead of `/<locale>/`. Links and images on nested pages, and on sites with an empty or custom `basePath`, no longer break (#24).

@@ -13,6 +13,7 @@ import {
 import { parse } from "path";
 import { generateHash } from "./locale-utils.js";
 import { listFiles } from "./files.js";
+import { minifyCss, minifyJs } from "./minify-assets.js";
 
 // Image file extensions supported for optimization
 export const OPTIMIZABLE_IMAGE_EXTENSIONS = [
@@ -204,36 +205,15 @@ export class AssetProcessor {
 
   // ---------- Minifiers ----------
   async minifyCSS(cssContent) {
-    if (!this.isProduction) return cssContent;
-    try {
-      return cssContent
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/\s+/g, " ")
-        .replace(/;\s*}/g, "}")
-        .replace(/{\s*/g, "{")
-        .replace(/;\s*/g, ";")
-        .replace(/,\s*/g, ",")
-        .replace(/:\s*/g, ":")
-        .trim();
-    } catch (error) {
-      console.warn("CSS minification failed:", error.message);
-      return cssContent;
-    }
+    return this.isProduction ? minifyCss(cssContent) : cssContent;
   }
 
-  async minifyJS(jsContent) {
+  async minifyJS(jsContent, file = "script.js") {
     if (!this.isProduction) return jsContent;
     try {
-      return jsContent
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/\/\/.*$/gm, "")
-        .replace(/\s+/g, " ")
-        .replace(/;\s*}/g, ";}")
-        .replace(/{\s*/g, "{")
-        .replace(/}\s*/g, "}")
-        .trim();
+      return await minifyJs(jsContent, file);
     } catch (error) {
-      console.warn("JS minification failed:", error.message);
+      console.warn(`⚠️  ${file} is shipped unminified: ${error.message}`);
       return jsContent;
     }
   }
@@ -583,7 +563,7 @@ export class AssetProcessor {
       const fileName = basename(jsPath);
       const dirName = dirname(relativePath);
       const content = readFileSync(jsPath, "utf8");
-      const minifiedContent = await this.minifyJS(content);
+      const minifiedContent = await this.minifyJS(content, jsPath);
       const hash = generateHash(minifiedContent);
 
       const fileBase = fileName.replace(/\.js$/i, "");

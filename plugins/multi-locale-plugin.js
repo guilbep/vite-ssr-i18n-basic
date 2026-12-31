@@ -17,15 +17,7 @@
  * - root-redirect-generator.js: root index.html with language detection
  */
 
-import {
-  resolve,
-  relative,
-  join,
-  dirname,
-  basename,
-  extname,
-  sep,
-} from "path";
+import { resolve, relative, join, dirname, basename, extname, sep } from "path";
 import {
   readFileSync,
   writeFileSync,
@@ -465,9 +457,7 @@ export function multiLocalePlugin(options = {}) {
       const isTemplate = ext === ".eta" || ext === ".md";
       const isData = ext === ".json" && isInside(dataDir, path);
       const isAsset =
-        ext === ".css" ||
-        ext === ".js" ||
-        isInside(`${srcDir}/assets`, path);
+        ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
 
       // For assets, reprocess them first
       if (isAsset) {
@@ -523,9 +513,7 @@ export function multiLocalePlugin(options = {}) {
       // Determine file type and appropriate action
       const ext = extname(path).toLowerCase();
       const isAsset =
-        ext === ".css" ||
-        ext === ".js" ||
-        isInside(`${srcDir}/assets`, path);
+        ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
 
       // For assets, reprocess them first
       if (isAsset) {
@@ -548,9 +536,7 @@ export function multiLocalePlugin(options = {}) {
       // Determine file type and appropriate action
       const ext = extname(path).toLowerCase();
       const isAsset =
-        ext === ".css" ||
-        ext === ".js" ||
-        isInside(`${srcDir}/assets`, path);
+        ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
 
       // For assets, reprocess them to update references
       if (isAsset) {
