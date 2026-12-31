@@ -390,7 +390,9 @@ test("images that share a name do not delete each other", async (t) => {
         .length,
       5,
     );
-    const own = await sharp(site.path(`dist${manifest["/assets/images/photo.webp"]}`)).stats();
+    // Given a path, sharp would keep the file open, and Windows then refuses the next build
+    const webp = readFileSync(site.path(`dist${manifest["/assets/images/photo.webp"]}`));
+    const own = await sharp(webp).stats();
     assert.equal(own.dominant.b > own.dominant.r, true, "the .webp made by hand");
   }
 });
