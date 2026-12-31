@@ -59,6 +59,7 @@ import {
 const PARALLEL_SIZE = 1_500_000;
 const BATCH = 32; // pages a worker gets at once
 
+const EMPTY_ENTRY = "virtual:multi-locale";
 const CLIENT_URL = "/@multi-locale/client";
 
 // The watcher's events that make a rebuild
@@ -849,7 +850,26 @@ export function multiLocalePlugin(options = {}) {
 
     // The site is a set of pages: an unknown URL is a 404. By default, Vite
     // takes it for a route of a single-page app and answers with index.html.
-    config: ({ appType }) => (appType ? undefined : { appType: "mpa" }),
+    config(config) {
+      const settings = config.appType ? {} : { appType: "mpa" };
+      const { root = ".", publicDir, build = {} } = config;
+      const input = build.rollupOptions?.input ?? build.rolldownOptions?.input;
+      if (input || build.lib || existsSync(join(root, "index.html"))) return settings;
+      // Nothing for Vite itself to build: give it an empty entry, and leave
+      // the output and the public files to this plugin
+      return {
+        ...settings,
+        ...(publicDir === undefined && { publicDir: false }),
+        build: {
+          ...(build.outDir === undefined && { outDir: outputDir }),
+          ...(build.emptyOutDir === undefined && { emptyOutDir: false }),
+          rollupOptions: { input: EMPTY_ENTRY },
+        },
+      };
+    },
+
+    resolveId: (id) => (id === EMPTY_ENTRY ? id : undefined),
+    load: (id) => (id === EMPTY_ENTRY ? "" : undefined),
 
     configResolved(config) {
       // Detect production mode using config.mode

@@ -10,7 +10,9 @@
     "./utils/*": "./plugins/utils/*.js",
     "./templates/*": "./plugins/templates/*"
   },
+  "bin": "./create/index.js",
   "files": [
+    "create",
     "plugins",
     "CHANGELOG.md"
   ],
@@ -44,8 +46,8 @@
     "preview": "vite preview",
     "serve": "vite preview --outDir dist",
     "bench": "node bench/build.js",
-    "format": "oxfmt plugins test bench vite.config.js",
-    "lint": "oxlint --deny-warnings plugins test bench vite.config.js && oxfmt --check plugins test bench vite.config.js",
+    "format": "oxfmt plugins create test bench vite.config.js",
+    "lint": "oxlint --deny-warnings plugins create test bench vite.config.js && oxfmt --check plugins create test bench vite.config.js",
     "lighthouse": "npm run build && npx --yes @lhci/cli@0.18.0 autorun",
     "lighthouse:collect": "npm run build && npx --yes @lhci/cli@0.18.0 collect",
     "lighthouse:upload": "npx --yes @lhci/cli@0.18.0 upload",

@@ -1,0 +1,15 @@
+{
+  "site": {
+    "name": "My site",
+    "description": "A site in English and French."
+  },
+  "nav": {
+    "pages": "Pages",
+    "languages": "Languages"
+  },
+  "home": {
+    "title": "Welcome",
+    "text": "One template, src/pages/index.eta, makes this page in every language. The texts are in src/data.",
+    "more": "About this site"
+  }
+}

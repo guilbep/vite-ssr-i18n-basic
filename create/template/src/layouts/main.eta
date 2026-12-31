@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="<%= locale %>" dir="<%= rtl ? 'rtl' : 'ltr' %>">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><%= title %> – <%= t('site.name') %></title>
+    <meta name="description" content="<%= t('site.description') %>">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="<%= asset('/assets/styles/site.css') %>">
+    <% for (const l of alternates) { %>
+    <link rel="alternate" hreflang="<%= l %>" href="<%= absoluteUrl(getLocalizedUrl(currentPage, l), siteUrl) %>">
+    <% } %>
+    <link rel="alternate" hreflang="x-default" href="<%= absoluteUrl(getLocalizedUrl(currentPage, defaultLocale), siteUrl) %>">
+  </head>
+  <body>
+    <%~ include('/partials/header') %>
+    <main>
+      <%~ body %>
+    </main>
+  </body>
+</html>
