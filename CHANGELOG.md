@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.4.0] – 2026-12-31
 
 ### Changed
 - The dev server rebuilds on Vite's own file watcher (`server.watch` options apply) instead of a second one; the `chokidar` dependency is gone (#29).
