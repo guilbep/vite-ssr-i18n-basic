@@ -129,7 +129,7 @@ static Str minify_css(Str css) {
     } else if (left > 4 && !strncasecmp(p, "url(", 4)) {
       size_t q = 4;
       while (q < left && blank(p[q])) q++;
-      const char *close = q < left && p[q] != '"' && p[q] != '\'' ? memchr(p + q, ')', left - q) : NULL;
+      const char *close = q < left && p[q] != '"' && p[q] != '\'' ? memchr(p + q + 1, ')', left - q - 1) : NULL;
       if (close) n = close + 1 - p;
     }
     if (n) {

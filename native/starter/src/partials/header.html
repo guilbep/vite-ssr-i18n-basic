@@ -1,0 +1,12 @@
+<header>
+  <nav aria-label="{{ t nav.pages }}">
+    {{ each item in menu }}
+    <a href="{{ item.path }}"{{ if item.path == page.path }} aria-current="page"{{ end }}>{{ item.title }}</a>
+    {{ end }}
+  </nav>
+  <nav aria-label="{{ t nav.languages }}">
+    {{ each l in languages }}
+    <a href="{{ here l }}" lang="{{ l }}" hreflang="{{ l }}"{{ if l == locale }} aria-current="true"{{ end }}>{{ upper l }}</a>
+    {{ end }}
+  </nav>
+</header>

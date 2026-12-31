@@ -15,8 +15,9 @@
 #define THREADS 64
 
 typedef struct {
-  Str key, file[LOCALES], path[LOCALES], title[LOCALES]; // `file`: that language's own, or the default
+  Str key, file[LOCALES], path[LOCALES], title[LOCALES], priority; // `file`: that language's own, or the default
   int hidden, markdown;
+  char lists[LOCALES]; // whether it lists other pages
 } Page;
 typedef struct { Str name, value; } Field;
 typedef struct { Field *items; size_t count, room; } Fields;
@@ -29,14 +30,20 @@ static Page *pages;
 static size_t page_count, page_room;
 static int *page_index; // by key: open addressing, 0 is empty, else its place + 1
 static size_t index_room;
-static double shared_time; // of the newest file that any page may use
-static List css_names, css_texts, css_paths;
+static int64_t shared_time; // of the newest file that any page may use
+static int64_t newest_page;
+static int make_all;
+static List asset_names, asset_texts, asset_paths;
 
 // ---- Pages
 
-static size_t place_of(Str key) {
+static uint64_t hash(Str s) {
   uint64_t h = 1469598103934665603u;
-  for (size_t i = 0; i < key.n; i++) h = (h ^ (unsigned char)key.p[i]) * 1099511628211u;
+  for (size_t i = 0; i < s.n; i++) h = (h ^ (unsigned char)s.p[i]) * 1099511628211u;
+  return h ^ h >> 32;
+}
+static size_t place_of(Str key) {
+  uint64_t h = hash(key);
   for (size_t i = h & (index_room - 1);; i = (i + 1) & (index_room - 1)) {
     if (!page_index[i] || same(pages[page_index[i] - 1].key, key)) return i;
   }
@@ -64,6 +71,8 @@ static void load_pages(Json *config) {
   for (Json *r = routes ? routes->child : NULL; r; r = r->next) {
     Json *path = get(r, S("path"));
     Page *page = page_with(text_for(get(r, S("key")), S("")));
+    Json *priority = get(r, S("priority"));
+    if (priority) page->priority = priority->text;
     page->hidden = is(get(r, S("hidden")), "true");
     for (int l = 0; l < locale_count; l++) {
       Str p = text_for(path, locales[l]);
@@ -215,6 +224,14 @@ static Node *template(const char *folder, Str name) {
 static Value constant(Str s) { return (Value){.text = s}; }
 static Value evaluate(Build *b, Var *vars, Str source);
 
+static List untranslated; // messages
+static void missing_translation(int l, Str key, const char *file, int shown) {
+  Str message = text("src/data/%.*s.json has no \"%.*s\": ", ARG(locales[l]), ARG(key));
+  for (size_t i = 0; i < untranslated.count; i++) if (starts(untranslated.items[i], message)) return;
+  if (shown) push(&untranslated, text("%.*s%s shows the \"%.*s\" text", ARG(message), file, ARG(locales[default_locale])));
+  else push(&untranslated, text("%.*s%s shows the key", ARG(message), file));
+}
+
 static Value variable(Build *b, Var *vars, Str name) {
   Str rest = {0};
   const char *dot = memchr(name.p, '.', name.n);
@@ -269,19 +286,36 @@ static Str replace_all(Str s, Str what, Str by) {
   return as_str(b);
 }
 
+// `languages.[l]` or `?lang=[locale]`: a value that is known, inside other text
+static Str expand(Build *b, Var *vars, Str s) {
+  Buf out = {0};
+  if (!memchr(s.p, '[', s.n)) return s;
+  for (size_t i = 0; i < s.n; i++) {
+    const char *close = s.p[i] == '[' ? memchr(s.p + i, ']', s.n - i) : NULL;
+    Str name = {s.p + i + 1, close ? (size_t)(close - s.p) - i - 1 : 0};
+    int found = same(name, S("locale"));
+    for (Var *v = vars; v && !found; v = v->up) found = same(v->name, name);
+    if (found) {
+      add(&out, known(b, variable(b, vars, name), name));
+      i += name.n + 1;
+    } else {
+      add_char(&out, s.p[i]);
+    }
+  }
+  return as_str(out);
+}
+
 static Value evaluate(Build *b, Var *vars, Str source) {
   Str rest = source, verb = word(&rest);
-  if (verb.n > 1 && (*verb.p == '\'' || *verb.p == '"')) return constant((Str){verb.p + 1, verb.n - 2});
+  if (verb.n > 1 && (*verb.p == '\'' || *verb.p == '"')) return constant(expand(b, vars, (Str){verb.p + 1, verb.n - 2}));
   if (!rest.n) return variable(b, vars, verb);
   if (same(verb, S("t"))) {
-    Str key = word(&rest);
-    const char *open = memchr(key.p, '[', key.n); // `languages.[l]`
-    if (open && ends(key, S("]"))) {
-      Str name = {open + 1, key.p + key.n - open - 2};
-      key = text("%.*s%.*s", (int)(open - key.p), key.p, ARG(known(b, variable(b, vars, name), name)));
-    }
+    Str key = expand(b, vars, word(&rest));
     Json *found = get_path(data[b->locale], key);
-    if (!found) found = get_path(data[default_locale], key);
+    if (!found) {
+      found = get_path(data[default_locale], key);
+      missing_translation(b->locale, key, b->file, is_text(found));
+    }
     Str s = is_text(found) ? found->text : key;
     while (rest.n) {
       Str pair = word(&rest);
@@ -316,8 +350,8 @@ static Value evaluate(Build *b, Var *vars, Str source) {
     return constant((Str){copy, s.n});
   }
   if (same(verb, S("asset")) || same(verb, S("inline"))) {
-    for (size_t i = 0; i < css_names.count; i++) {
-      if (same(css_names.items[i], rest)) return constant(same(verb, S("asset")) ? css_paths.items[i] : css_texts.items[i]);
+    for (size_t i = 0; i < asset_names.count; i++) {
+      if (same(asset_names.items[i], rest)) return constant(same(verb, S("asset")) ? asset_paths.items[i] : asset_texts.items[i]);
     }
     fail("%s: there is no asset %.*s", b->file, ARG(rest));
   }
@@ -337,6 +371,21 @@ static void work_out(Build *b, Program *out, Node *node, Var *vars) {
       case PUT: {
         Str rest = node->text, raw = word(&rest);
         int is_raw = same(raw, S("raw")) && rest.n;
+        if (same(raw, S("body")) && same(word(&rest), S("with"))) { // {{ body with posts at '<!-- posts -->' }}
+          Str partial = word(&rest);
+          if (!same(word(&rest), S("at")) || !rest.n || b->inner) fail("%s: {{ %.*s }} is not understood", b->file, ARG(node->text));
+          Program part = {0};
+          size_t barrier = b->barrier;
+          b->barrier = 0;
+          work_out(b, &part, template("partials", partial), vars);
+          b->barrier = barrier;
+          if (part.count > 1 || (part.count && part.ops[0].type != O_TEXT)) fail("%s: %.*s has to be the same on all pages", b->file, ARG(partial));
+          Value body = b->body;
+          body.text = evaluate(b, vars, rest).text; // where
+          body.prefix = part.count ? part.ops[0].a.text : S(""); // what
+          add_op(out, (Op){.type = O_RAW, .a = body});
+          break;
+        }
         Value v = evaluate(b, vars, is_raw ? rest : node->text);
         if (v.kind == THING) fail("%s: {{ %.*s }} is not a text", b->file, ARG(node->text));
         if (v.kind == F_BODY && b->inner) { // the other template goes here
@@ -466,6 +515,7 @@ static Worked *layout_for(Str name, int l) {
 
 typedef struct {
   Buf source, body, html, small;
+  List links; // to check: the path, the link as written, the page that has it
   Fields fields;
   Markdown *markdown;
   int made, same;
@@ -474,6 +524,13 @@ typedef struct { Page *page; int l; Str title, body; Fields *fields; } Now;
 
 static void put(Buf *out, Value *v, Now *now, int raw) {
   Str s = v->text;
+  if (v->kind == F_BODY && s.n) {
+    Str body = now->body;
+    const char *at = memmem(body.p, body.n, s.p, s.n);
+    add(out, at ? (Str){body.p, at - body.p} : body);
+    if (at) add(out, v->prefix), add(out, from(body, at + s.n - body.p));
+    return;
+  }
   switch (v->kind) {
     case F_TITLE: s = now->title; break;
     case F_BODY: s = now->body; break;
@@ -535,8 +592,23 @@ static Str joined(Str folder, Str path) {
   return as_str(b);
 }
 
+// The file name that a URL path stands for: `my%20file.pdf` is "my file.pdf"
+static Str decoded(Str path) {
+  Buf b = {0};
+  path = replace_all(path, S("&amp;"), S("&"));
+  for (size_t i = 0; i < path.n; i++) {
+    unsigned code;
+    if (path.p[i] == '%' && i + 2 < path.n && sscanf((char[]){path.p[i + 1], path.p[i + 2], 0}, "%2x", &code) == 1) {
+      add_char(&b, code), i += 2;
+    } else {
+      add_char(&b, path.p[i]);
+    }
+  }
+  return as_str(b);
+}
+
 // A link as rewriteLinksWithRoutes() in locale-utils.js makes it
-static void put_url(Buf *out, Str link, Page *page, int l, int is_href) {
+static void put_link(Buf *out, Str link, Page *page, int l, int is_href) {
   Str base = bases[l];
   if (ends(base, S("/"))) base.n--;
   size_t n = 0;
@@ -551,7 +623,7 @@ static void put_url(Buf *out, Str link, Page *page, int l, int is_href) {
   if (!final && *link.p == '/') {
     size_t end = 0;
     while (end < link.n && !strchr("?#", link.p[end])) end++;
-    final = modified(zero_ended(text("public%.*s", (int)end, link.p))) != 0;
+    final = modified(text("public%.*s", ARG(decoded((Str){link.p, end}))).p) != 0;
   }
   if (final) { add(out, link); return; }
   size_t end = 0;
@@ -585,7 +657,43 @@ static void put_url(Buf *out, Str link, Page *page, int l, int is_href) {
   add(out, from(link, end));
 }
 
-static void rewrite(Buf *html, Buf *to, Page *page, int l, Str name) {
+// Pages by path: open addressing, as page_index
+static int *path_index;
+static size_t path_room;
+static size_t place_of_path(Str path) {
+  uint64_t h = hash(path);
+  for (size_t i = h & (path_room - 1);; i = (i + 1) & (path_room - 1)) {
+    if (!path_index[i] || same(pages[(path_index[i] - 1) / LOCALES].path[(path_index[i] - 1) % LOCALES], path)) return i;
+  }
+}
+static void index_paths(void) {
+  for (path_room = 64; path_room < page_count * locale_count * 2;) path_room *= 2;
+  path_index = alloc(path_room * sizeof(int));
+  for (size_t i = 0; i < page_count; i++) {
+    for (int l = 0; l < locale_count; l++) {
+      if (pages[i].file[l].n && pages[i].path[l].n) path_index[place_of_path(pages[i].path[l])] = i * LOCALES + l + 1;
+    }
+  }
+}
+
+static void put_url(Worker *w, Buf *out, Str link, Page *page, int l, int is_href) {
+  size_t at = out->n;
+  put_link(out, link, page, l, is_href);
+  Str url = {out->p + at, out->n - at};
+  if (!url.n || *url.p != '/' || (url.n > 1 && url.p[1] == '/')) return; // another site, or this page
+  size_t n = 0;
+  while (n < url.n && url.p[n] != '?' && url.p[n] != '#') n++;
+  url.n = n;
+  if (path_index[place_of_path(url)]) return;
+  // Not a page: looked at once all is made
+  for (size_t i = w->links.count; i >= 3 && i + 96 > w->links.count; i -= 3) if (same(w->links.items[i - 3], url)) return;
+  push(&w->links, (Str){zero_ended(url), url.n});
+  push(&w->links, (Str){zero_ended(link), link.n});
+  push(&w->links, page->file[l]);
+}
+
+static void rewrite(Worker *w, Page *page, int l, Str name) {
+  Buf *html = &w->html, *to = &w->small;
   const char *p = html->p, *end = p + html->n, *at;
   to->n = 0;
   while (p < end && (at = memmem(p, end - p, name.p, name.n))) {
@@ -593,7 +701,7 @@ static void rewrite(Buf *html, Buf *to, Page *page, int l, Str name) {
     add(to, (Str){p, at - p});
     const char *close = memchr(at, '"', end - at);
     if (!close) { p = at; break; }
-    put_url(to, (Str){at, close - at}, page, l, *name.p == 'h');
+    put_url(w, to, (Str){at, close - at}, page, l, *name.p == 'h');
     p = close;
   }
   add(to, (Str){p, end - p});
@@ -602,8 +710,9 @@ static void rewrite(Buf *html, Buf *to, Page *page, int l, Str name) {
   *to = swap;
 }
 
-static int make_all;
-
+// While pages are made there is no STATE: if the build stops half way, the next
+// one makes them all
+static void drop_state(void);
 static void make_page(Worker *w, Page *page) {
   Str read = {0}, body = {0}, source = {0};
   for (int l = 0; l < locale_count; l++) {
@@ -612,9 +721,10 @@ static void make_page(Worker *w, Page *page) {
     snprintf(input, sizeof(input), "src/pages/%.*s", ARG(page->file[l]));
     Str output = output_of(page, l);
     if (!make_all) {
-      double made = modified(output.p);
-      if (made > shared_time && made > modified(input)) { w->same++; continue; }
+      int64_t made = modified(output.p);
+      if (made > shared_time && made > modified(input) && !(page->lists[l] && made <= newest_page)) { w->same++; continue; }
     }
+    if (!w->made) drop_state();
     w->made++;
     Now now = {.page = page, .l = l, .fields = &w->fields};
     Program *program, own = {0};
@@ -636,15 +746,18 @@ static void make_page(Worker *w, Page *page) {
       now.title = title_of(&w->fields, source, page->key);
       now.body = body;
       Str layout = field(&w->fields, S("layout"));
-      program = &layout_for(layout.n ? layout : default_layout, l)->program;
+      Worked *worked = layout_for(layout.n ? layout : default_layout, l);
+      program = &worked->program;
+      page->lists[l] = worked->lists_pages;
     } else {
       pthread_mutex_lock(&layout_lock); // shares the templates
       Str name = page->file[l];
       name.n -= 5;
       Build b = {.locale = l, .file = input, .title = constant(page->key), .body = constant(S(""))};
-      int lists = 0;
       work_out(&b, &own, template("pages", name), NULL);
+      int lists = b.lists_pages;
       if (b.layout.n) own = with_layouts(b.layout, l, &(Program){own.ops, own.count, own.room}, b.title, &lists);
+      page->lists[l] = lists;
       pthread_mutex_unlock(&layout_lock);
       w->fields.count = 0;
       program = &own;
@@ -652,8 +765,8 @@ static void make_page(Worker *w, Page *page) {
     w->html.n = 0;
     run(program, &now, &w->html);
     if (rewrite_links) {
-      rewrite(&w->html, &w->small, page, l, S("href=\""));
-      rewrite(&w->html, &w->small, page, l, S("src=\""));
+      rewrite(w, page, l, S("href=\""));
+      rewrite(w, page, l, S("src=\""));
     }
     w->small.n = 0;
     reserve(&w->small, w->html.n + 1);
@@ -680,7 +793,7 @@ static void *work(void *arg) {
 // ---- The site
 
 static void shared(const char *path) {
-  double time = modified(path);
+  int64_t time = modified(path);
   if (time > shared_time) shared_time = time;
 }
 static void shared_folder(const char *folder) {
@@ -688,9 +801,15 @@ static void shared_folder(const char *folder) {
   for (size_t i = 0; i < list.count; i++) shared(text("%s/%.*s", folder, ARG(list.items[i])).p);
 }
 
+#include "extras.h"
+#include "checks.h"
+
+static void drop_state(void) { unlink(STATE); }
+
 static void copy_public(void) {
-  List list = files_in("public");
+  List list = sorted_files("public", 1);
   for (size_t i = 0; i < list.count; i++) {
+    if (memmem(list.items[i].p, list.items[i].n, "site.webmanifest", 16) && wanted("webManifest", 1)) continue;
     const char *source = text("public/%.*s", ARG(list.items[i])).p, *copy = text("dist/%.*s", ARG(list.items[i])).p;
     if (!make_all && modified(copy) >= modified(source)) continue;
     Buf b = {0};
@@ -699,21 +818,88 @@ static void copy_public(void) {
   }
 }
 
+// Files with their hash in the name: images and the like, copied as they are
+static void copy_assets(const char *folder, const char *to) {
+  List list = files_in(text("src/assets/%s", folder).p);
+  for (size_t i = 0; i < list.count; i++) {
+    Str name = list.items[i], file = name;
+    const char *slash = memrchr(name.p, '/', name.n), *dot = memrchr(name.p, '.', name.n);
+    if (!dot || (slash && slash > dot)) continue;
+    if (slash && !strcmp(folder, "images")) file = from(name, slash + 1 - name.p);
+    Buf b = {0};
+    read_into(&b, text("src/assets/%s/%.*s", folder, ARG(name)).p, 0);
+    Str extension = {dot, name.p + name.n - dot};
+    Str path = text("/assets/%s/%.*s.%.*s%.*s", to, (int)(dot - file.p), file.p, ARG(short_hash(as_str(b))), ARG(extension));
+    push(&asset_names, text("/assets/%s/%.*s", to, ARG(file)));
+    push(&asset_texts, as_str(b));
+    push(&asset_paths, path);
+    const char *output = text("dist%.*s", ARG(path)).p;
+    if (make_all || !modified(output)) write_file(output, as_str(b));
+  }
+}
+
+// A stylesheet after those it imports, each once
+static void add_css(Buf *out, List *seen, Str path) {
+  for (size_t i = 0; i < seen->count; i++) if (same(seen->items[i], path)) return;
+  push(seen, path);
+  Buf b = {0}, own = {0};
+  if (!read_into(&b, zero_ended(path), 0)) return;
+  Str css = as_str(b), folder = path;
+  while (folder.n && folder.p[folder.n - 1] != '/') folder.n--;
+  const char *at;
+  while (css.n && (at = memmem(css.p, css.n, "@import", 7))) {
+    Str rest = from(css, at + 7 - css.p);
+    size_t i = 0;
+    while (i < rest.n && blank(rest.p[i])) i++;
+    int url = i && starts(from(rest, i), S("url("));
+    if (url) i += 4;
+    const char *close = i && i < rest.n && (rest.p[i] == '"' || rest.p[i] == '\'') ? rest.p + i + 1 : NULL;
+    while (close && close < rest.p + rest.n && *close != '"' && *close != '\'' && *close != '\n') close++;
+    if (!close || close == rest.p + rest.n || *close == '\n') { // something else
+      add(&own, (Str){css.p, rest.p - css.p});
+      css = rest;
+      continue;
+    }
+    Str name = {rest.p + i + 1, close - rest.p - i - 1};
+    add(&own, (Str){css.p, at - css.p});
+    css = from(rest, close + 1 - rest.p);
+    if (url && starts(css, S(")"))) css = from(css, 1);
+    if (starts(css, S(";"))) css = from(css, 1);
+    if (!starts(name, S("http")) && !starts(name, S("/"))) add_css(out, seen, joined(folder, name));
+  }
+  add(&own, css);
+  add_char(&own, '\n');
+  add(out, as_str(own));
+}
+
 static void make_css(void) {
   List list = files_in("src/assets/css");
   for (size_t i = 0; i < list.count; i++) {
     Str name = list.items[i];
     if (!ends(name, S(".css"))) continue;
     Buf b = {0};
-    read_into(&b, text("src/assets/css/%.*s", ARG(name)).p, 0);
+    List seen = {0};
+    add_css(&b, &seen, text("src/assets/css/%.*s", ARG(name)));
     Str css = minify_css(as_str(b));
     Str path = text("/assets/styles/%.*s.%.*s.css", (int)name.n - 4, name.p, ARG(short_hash(css)));
-    push(&css_names, text("/assets/styles/%.*s", ARG(name)));
-    push(&css_texts, css);
-    push(&css_paths, path);
+    push(&asset_names, text("/assets/styles/%.*s", ARG(name)));
+    push(&asset_texts, css);
+    push(&asset_paths, path);
     const char *output = text("dist%.*s", ARG(path)).p;
     if (make_all || !modified(output)) write_file(output, css);
   }
+}
+
+
+static void write_manifest(void) {
+  Buf b = {0};
+  add(&b, S("{"));
+  for (size_t i = 0; i < asset_names.count; i++) {
+    add(&b, i ? S(",\n  ") : S("\n  "));
+    add_json_text(&b, asset_names.items[i]), add(&b, S(": ")), add_json_text(&b, asset_paths.items[i]);
+  }
+  add(&b, asset_names.count ? S("\n}") : S("}"));
+  write_changed("dist/asset-manifest.json", as_str(b));
 }
 
 int main(int argc, char **argv) {
@@ -723,7 +909,7 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[i], "--all")) make_all = 1;
     else if (chdir(argv[i])) fail("%s: %s", argv[i], strerror(errno));
   }
-  Json *config = read_json("routes.config.json"), *site = read_json("site.json");
+  Json *config = read_json("routes.config.json"), *site = settings = read_json("site.json");
   if (!config) fail("there is no routes.config.json here");
   site_url = text_for(get(site, S("siteUrl")), S(""));
   default_layout = text_for(get(site, S("layout")), S(""));
@@ -748,8 +934,15 @@ int main(int argc, char **argv) {
   shared_folder("src/partials");
   shared_folder("src/assets");
   load_pages(config);
-  make_css();
+  index_paths();
+  compare_with_last();
   copy_public();
+  make_css();
+  copy_assets("js", "js");
+  copy_assets("images", "images");
+  copy_assets("markdown", "markdown");
+  write_manifest();
+  make_extras();
 
   long cores = sysconf(_SC_NPROCESSORS_ONLN);
   int threads = cores < 1 ? 1 : cores > THREADS ? THREADS : (int)cores;
@@ -764,7 +957,11 @@ int main(int argc, char **argv) {
     made += workers[i].made;
     unchanged += workers[i].same;
   }
+  int problems = report(workers, threads);
+  if (problems) drop_state(); // the next build reports them again
+  else if (made || make_all) write_file(STATE, page_list());
   clock_gettime(CLOCK_MONOTONIC, &stop);
   printf("%d pages made, %d unchanged, in %.1f ms\n", made, unchanged,
          (stop.tv_sec - start.tv_sec) * 1e3 + (stop.tv_nsec - start.tv_nsec) / 1e6);
+  return problems && same(text_for(get(settings, S("checks")), S("")), S("error"));
 }

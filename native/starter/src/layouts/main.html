@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="{{ locale }}" dir="{{ direction }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ title }} – {{ t site.name }}</title>
+    <meta name="description" content="{{ t site.description }}">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="{{ asset /assets/styles/site.css }}">
+    {{ each l in languages }}
+    <link rel="alternate" hreflang="{{ l }}" href="{{ full here l }}">
+    {{ end }}
+    <link rel="alternate" hreflang="x-default" href="{{ full here default }}">
+  </head>
+  <body>
+    {{ include header }}
+    <main>
+      {{ raw body }}
+    </main>
+  </body>
+</html>

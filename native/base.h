@@ -96,10 +96,13 @@ static void add_escaped(Buf *b, Str s) {
 
 // ---- Files
 
-static double modified(const char *path) { // 0: there is none
+#ifdef __APPLE__
+#define st_mtim st_mtimespec
+#endif
+static int64_t modified(const char *path) { // in nanoseconds; 0: there is none
   struct stat s;
   if (stat(path, &s) || !S_ISREG(s.st_mode)) return 0;
-  return s.st_mtim.tv_sec + s.st_mtim.tv_nsec / 1e9;
+  return s.st_mtim.tv_sec * 1000000000LL + s.st_mtim.tv_nsec;
 }
 
 // Appends the file, and leaves `slack` zero bytes after it. 0: there is none.
@@ -155,12 +158,12 @@ static void push(List *list, Str s) {
   list->items[list->count++] = s;
 }
 
-// Files at any depth, relative to `root`, except the hidden ones
-static void find_files(List *list, const char *root, Str folder) {
+// Files at any depth, relative to `root`
+static void find_files(List *list, const char *root, Str folder, int hidden) {
   DIR *d = opendir(zero_ended(text("%s/%.*s", root, ARG(folder))));
   if (!d) return;
   for (struct dirent *e; (e = readdir(d));) {
-    if (e->d_name[0] == '.') continue;
+    if (e->d_name[0] == '.' && (!hidden || !e->d_name[1] || !strcmp(e->d_name, ".."))) continue;
     Str path = text("%.*s%s", ARG(folder), e->d_name);
     int type = e->d_type;
     if (type != DT_REG && type != DT_DIR) { // a link, or a file system without types
@@ -168,18 +171,19 @@ static void find_files(List *list, const char *root, Str folder) {
       if (stat(zero_ended(text("%s/%.*s", root, ARG(path))), &s)) continue;
       type = S_ISDIR(s.st_mode) ? DT_DIR : DT_REG;
     }
-    if (type == DT_DIR) find_files(list, root, text("%.*s/", ARG(path)));
+    if (type == DT_DIR) find_files(list, root, text("%.*s/", ARG(path)), hidden);
     else push(list, path);
   }
   closedir(d);
 }
 static int by_text(const void *a, const void *b) { return compare(*(const Str *)a, *(const Str *)b); }
-static List files_in(const char *root) {
+static List sorted_files(const char *root, int hidden) {
   List list = {0};
-  find_files(&list, root, S(""));
+  find_files(&list, root, S(""), hidden);
   if (list.count) qsort(list.items, list.count, sizeof(Str), by_text);
   return list;
 }
+static List files_in(const char *root) { return sorted_files(root, 0); }
 
 // ---- JSON
 

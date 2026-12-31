@@ -7,7 +7,10 @@
 //   {{ asset /assets/styles/site.css }}      the hashed path; `inline` for the content
 //   {{ if a == b }} … {{ else }} … {{ end }} also `!=`, or a value alone
 //   {{ each l in languages }} … {{ end }}    also `menu`, and `pages blog`
+//   {{ body with posts at '<!-- posts -->' }} the body, with a partial in place of a mark
 //   {{ include header }}  {{ layout main }}  {{ title = t home.title }}
+//
+// In a quoted text and a translation's key, [l] stands for the value of l.
 //
 // Most of a layout is the same on all pages of a language. So templates are not
 // run for each page: they are worked out once for each language, down to what
