@@ -518,7 +518,11 @@ export function multiLocalePlugin(options = {}) {
     );
     await renderPages(changed);
     pageRenderer.markdown.cache?.save({ all: changed.length === pages.length });
-    for (const page of changed) state.wrote(page.file, output(page), sourceKey(page));
+    for (const page of changed) {
+      // A list of pages changes with any of them: made again each time
+      if (pageRenderer.listing.has(page)) continue;
+      state.wrote(page.file, output(page), sourceKey(page));
+    }
     state.save();
     buildState = state;
     return changed.length;
@@ -587,6 +591,7 @@ export function multiLocalePlugin(options = {}) {
         });
       }
     }
+    pageRenderer.setPages([...pages.values()]);
     let note = "";
     if (!isProduction) {
       outdatedPages = pages;

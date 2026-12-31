@@ -199,6 +199,17 @@ export class MarkdownRenderer {
     return this.toHtml(source);
   }
 
+  // The title of a page: from its frontmatter, or else its first heading
+  title({ frontmatter, body }, fallback) {
+    return frontmatter.title ?? body.match(/^#\s+(.+)$/m)?.[1].trim() ?? fallback;
+  }
+
+  // What a list of pages shows about one `.md` file
+  summary(file, key) {
+    const page = this.ahead.get(file) ?? parseFrontmatter(readFileSync(file, "utf8"));
+    return { title: this.title(page, key), frontmatter: page.frontmatter };
+  }
+
   // Page HTML for one `.md` file. `data` is what `.eta` pages get; `eta`
   // renders the layout.
   render(file, data, eta) {
@@ -216,11 +227,10 @@ export class MarkdownRenderer {
       this.page.content = this.cache ? this.cache.get(sourceKey(), parse) : parse();
     }
     const { content } = this.page;
-    const h1 = source.match(/^#\s+(.+)$/m);
     return eta.render(frontmatter.layout || this.layout, {
       ...data,
       frontmatter,
-      title: frontmatter.title ?? (h1 ? h1[1].trim() : data.page.key),
+      title: this.title({ frontmatter, body: source }, data.page.key),
       body: content,
     });
   }

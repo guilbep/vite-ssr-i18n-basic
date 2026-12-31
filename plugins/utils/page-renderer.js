@@ -27,6 +27,42 @@ export class PageRenderer {
     this.checks = null; // SiteChecks, during a build that has them
     this.isProduction = false;
     this.assetHashes = {};
+    this.setPages([]);
+  }
+
+  // Every page of the site, for pagesIn()
+  setPages(pages) {
+    this.pages = pages;
+    this.lists = new Map(); // "locale folder" => what pagesIn() returned
+    this.listing = new Set(); // pages that use pagesIn(): they depend on others
+  }
+
+  // The Markdown pages in a folder of pagesDir: newest first by the `date` of
+  // their frontmatter, then those without one, by name
+  pagesIn(folder, locale) {
+    const prefix = `${folder.replace(/^\/|\/$/g, "")}/`;
+    const name = `${locale} ${prefix}`;
+    if (!this.lists.has(name)) {
+      const time = ({ frontmatter }) => new Date(frontmatter.date ?? NaN).getTime() || -Infinity;
+      const list = this.pages
+        .filter(
+          (page) =>
+            page.locale === locale &&
+            page.relTemplate.endsWith(".md") &&
+            (prefix === "/" || page.pageKey.startsWith(prefix)),
+        )
+        .map((page) => ({
+          key: page.pageKey,
+          path: this.routeOf(page),
+          ...this.markdown.summary(join(this.pagesDir, page.relTemplate), page.pageKey),
+        }));
+      list.sort((a, b) => {
+        const [ta, tb] = [time(a), time(b)];
+        return ta === tb ? 0 : tb - ta;
+      });
+      this.lists.set(name, list);
+    }
+    return [...this.lists.get(name)]; // a template may sort it its own way
   }
 
   setProduction(isProduction) {
@@ -164,6 +200,10 @@ export class PageRenderer {
         // Helper function to get route for a specific page key and locale
         getRouteUrl: (pageKey, targetLocale = locale) => {
           return getRoutePath(pageKey, targetLocale, routesConfig) || "#";
+        },
+        pagesIn: (folder) => {
+          this.listing.add(page);
+          return this.pagesIn(folder, locale);
         },
       };
 

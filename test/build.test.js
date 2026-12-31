@@ -413,3 +413,61 @@ test("images that share a name do not delete each other", async (t) => {
     assert.equal(own.dominant.b > own.dominant.r, true, "the .webp made by hand");
   }
 });
+
+test("a page lists the Markdown pages in a folder", async (t) => {
+  const site = createSite(t, "demo");
+  site.edit("vite.config.js", "defineConfig({", 'defineConfig({\n  cacheDir: ".cache",');
+  site.edit(
+    "vite.config.js",
+    "createMultiLocalePlugin({",
+    "createMultiLocalePlugin({ incremental: true,",
+  );
+  site.write(
+    "src/partials/posts.eta",
+    `<ul>
+<% for (const post of pagesIn('blog').filter((post) => !post.frontmatter.draft)) { %>
+<li><a href="<%= post.path %>"><%= post.title %></a> <%= post.frontmatter.date %></li>
+<% } %>
+</ul>`,
+  );
+  site.write(
+    "src/pages/blog.md",
+    "---\nlayout: /layouts/blog\n---\n# Blog\n\n<!-- posts -->\n\nMore\n",
+  );
+  site.write(
+    "src/layouts/blog.eta",
+    `<% layout('/layouts/main') %>
+<%~ body.replace('<!-- posts -->', () => include('/partials/posts')) %>`,
+  );
+  site.write("src/pages/blog/a.md", "---\ndate: 2026-01-02\n---\n# From the heading\n");
+  site.write("src/pages/blog/b.md", "---\ntitle: Newest & best\ndate: 2026-10-01\n---\nText\n");
+  site.write("src/pages/blog/b.fr.md", "---\ntitle: Le dernier\ndate: 2026-10-01\n---\nTexte\n");
+  site.write("src/pages/blog/c.md", "No title, no date\n");
+  site.write("src/pages/blog/d.md", "---\ntitle: Draft\ndraft: true\n---\n");
+  site.write("src/pages/blogger.md", "# Not in the folder\n");
+  const list = (locale) =>
+    [
+      ...site
+        .read(`dist/${locale}/blog.html`)
+        .matchAll(/<li><a href="(.*?)">(.*?)<\/a> (.*?)<\/li>/g),
+    ]
+      .map(([, ...parts]) => parts.join(" | "))
+      .filter((item) => item.includes("/blog/"));
+
+  await built(site);
+  assert.deepEqual(list("en"), [
+    "/en/blog/b | Newest &amp; best | 2026-10-01",
+    "/en/blog/a | From the heading | 2026-01-02",
+    "/en/blog/c | blog/c | undefined",
+  ]);
+  assert.equal(list("fr")[0], "/fr/blog/b | Le dernier | 2026-10-01");
+
+  // The list follows the other pages, though its own source is the same
+  site.write("src/pages/blog/a.md", "---\ndate: 2026-12-02\n---\n# Edited\n");
+  site.remove("src/pages/blog/c.md");
+  await built(site);
+  assert.deepEqual(list("en"), [
+    "/en/blog/a | Edited | 2026-12-02",
+    "/en/blog/b | Newest &amp; best | 2026-10-01",
+  ]);
+});
