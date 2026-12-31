@@ -69,8 +69,8 @@
     "sharp": "^0.35.5"
   },
   "devDependencies": {
-    "@lhci/cli": "^0.15.1",
-    "lighthouse": "^13.5.0",
+    "@lhci/cli": "^0.18.0",
+    "lighthouse": "^13.9.1",
     "vite": "^8.3.1",
     "wait-on": "^8.0.4"
   }

@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Internal
+- `@lhci/cli` 0.18, `lighthouse` 13.9 and `vite` 8.4, plus a lockfile refresh: no advisories left in dev dependencies, and `cross-spawn`, `semver` and `terser` are fixed in the production tree (#12).
+
 ## [3.3.0] – 2026-10-02
 
 ### Added
