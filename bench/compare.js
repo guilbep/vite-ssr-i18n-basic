@@ -98,7 +98,7 @@ export default {
 };`,
     },
     clean: ["dist", "node_modules/.vite"],
-    run: () => [bin("vite-ssr-i18n-basic", "vite"), "build"],
+    run: ({ OURS }) => [bin("vite-ssr-i18n-basic", OURS ? "vite-ssr-i18n-basic" : "vite"), "build"],
     out: "dist",
   },
   Hugo: {
@@ -295,7 +295,7 @@ const measure = (name, env = {}) => {
   const dir = join(root, name);
   const best = { first: Infinity, again: Infinity, edit: Infinity };
   const build = (kind) => {
-    const [command, ...args] = tool.run();
+    const [command, ...args] = tool.run(env);
     const start = performance.now();
     const { status, stdout, stderr } = spawnSync(command, args, {
       cwd: dir,
@@ -338,6 +338,8 @@ for (const name of names) {
   attempt(name, name);
   if (name === "vite-ssr-i18n-basic") {
     attempt(`${name}, incremental`, name, { INCREMENTAL: "1" });
+    attempt(`${name}, own build command`, name, { OURS: "1" });
+    attempt(`${name}, own command and incremental`, name, { OURS: "1", INCREMENTAL: "1" });
     attempt(`${name}, marked`, name, { PARSER: "marked" });
   }
 }

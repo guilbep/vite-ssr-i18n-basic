@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [4.2.0] – 2026-12-31
+
+### Added
+
+- `vite-ssr-i18n-basic build` makes the same production build as `vite build` without starting Vite, which saves about 0.1 s. When a site needs Vite, it runs `vite build`. See [Building without Vite](./README.md#building-without-vite).
+
+### Changed
+
+- `npx vite-ssr-i18n-basic build` builds the site in the current folder. It used to make a new one in a folder named `build`.
+
 ## [4.1.0] – 2026-12-31
 
 ### Added

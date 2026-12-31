@@ -1,9 +1,9 @@
-import * as vite from "vite";
-
 // JavaScript goes through the minifier Vite itself uses: Oxc since Vite 8,
 // esbuild before. Whitespace, comments and local names only: these files are
 // plain scripts, so another one may use or reassign their top-level names.
 export async function minifyJs(code, file = "script.js") {
+  // Only a site with scripts needs it, and it takes ~0.1 s to load
+  const vite = await import("vite");
   if (vite.minify) {
     const result = await vite.minify(file, code, {
       compress: false,

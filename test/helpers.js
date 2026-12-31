@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const VITE = join(ROOT, "node_modules/vite/bin/vite.js");
+const OURS = join(ROOT, "create/index.js");
 
 const freePort = async () => {
   const server = createServer().listen(0);
@@ -58,9 +59,9 @@ export function createSite(t, name) {
     },
     remove: (file) => rmSync(join(dir, file)),
 
-    // Runs `vite build`; resolves to { ok, log } without throwing
-    async build() {
-      const child = start(["build"]);
+    // Runs `vite build`, or our own build; resolves to { ok, log } without throwing
+    async build({ vite = true } = {}) {
+      const child = start(["build"], vite ? VITE : OURS);
       const [code] = await once(child.process, "close");
       return { ok: code === 0, log: child.log() };
     },
@@ -79,9 +80,9 @@ export function createSite(t, name) {
     },
   };
 
-  function start(args) {
+  function start(args, bin = VITE) {
     let log = "";
-    const process = spawn(globalThis.process.execPath, [VITE, ...args], {
+    const process = spawn(globalThis.process.execPath, [bin, ...args], {
       cwd: dir,
     });
     process.stdout.on("data", (chunk) => (log += chunk));
