@@ -179,7 +179,7 @@ All options have sensible defaults:
 | `emitWebmanifest` | `true` | Set to `false` to skip per-locale `site.webmanifest` generation. |
 | `linkRewrite` | `"safety-net"` | Turns page keys in `href` into that page's route, and resolves other relative `href`/`src` against the page's folder under `basePath`. `"off"` disables. |
 | `emitRootRedirect` | `locales.length > 1` | Root `index.html` that redirects to the visitor's language. Off by default for a single locale, so a page routed to `/` is not overwritten. |
-| `markdown` | `{}` | `.md` pages: `{ layout, eta, extensions }`. See [Markdown pages](#markdown-pages). |
+| `markdown` | `{}` | `.md` pages: `{ layout, eta, highlight, extensions }`. See [Markdown pages](#markdown-pages). |
 | `checks` | `"warn"` | What a production build does about missing translations and links to nothing: list them, fail with `"error"`, or `false` to skip. See [Checks](#checks). |
 | `incremental` | `false` | Production builds only render the pages that changed. See [Incremental builds](#incremental-builds). |
 | `minifyHtml` | `true` | Minify every emitted HTML file (pages, 404s, root redirect) in production: comments are removed and whitespace collapsed. Attributes, inline scripts and styles, and elements such as `<pre>` are left as written. `false` skips it. |
@@ -210,10 +210,50 @@ createMultiLocalePlugin({
   markdown: {
     layout: "/layouts/main",
     eta: false,
+    highlight: false, // see below
     extensions: [], // passed to marked.use(), after the built-ins
   },
 });
 ```
+
+### Code highlighting
+
+Code is coloured while building, so pages need no script for it. Install [highlight.js](https://highlightjs.org/), which has no dependencies:
+
+```bash
+npm install -D highlight.js
+```
+
+```js
+createMultiLocalePlugin({ markdown: { highlight: true } });
+```
+
+A block needs its language after the opening `` ``` ``. Without one, or with one that highlight.js does not know, it stays plain. The colours are up to your CSS: copy one of the [themes](https://github.com/highlightjs/highlight.js/tree/main/src/styles), or start with this one, for light and dark mode:
+
+```css
+:root { color-scheme: light dark; }
+.hljs-comment { color: light-dark(#59636e, #9198a1); }
+.hljs-keyword, .hljs-selector-tag { color: light-dark(#cf222e, #ff7b72); }
+.hljs-string, .hljs-regexp { color: light-dark(#0a3069, #a5d6ff); }
+.hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute { color: light-dark(#0550ae, #79c0ff); }
+.hljs-title, .hljs-section { color: light-dark(#8250df, #d2a8ff); }
+.hljs-name, .hljs-tag { color: light-dark(#116329, #7ee787); }
+.hljs-built_in, .hljs-type { color: light-dark(#953800, #ffa657); }
+```
+
+To use another highlighter, give a function `(code, language) => html`. It returns the coloured code, a whole `<pre>`, or `undefined` to leave the block plain. With [Shiki](https://shiki.style/):
+
+```js
+import { createHighlighter } from "shiki";
+
+const shiki = await createHighlighter({ themes: ["github-light"], langs: ["js", "css"] });
+const highlight = (code, lang) =>
+  shiki.getLoadedLanguages().includes(lang)
+    ? shiki.codeToHtml(code, { lang, theme: "github-light" })
+    : undefined;
+```
+
+With a function, as with `extensions`, Markdown is parsed on one core and not kept between builds.
 
 ## Speed
 

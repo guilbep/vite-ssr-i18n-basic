@@ -4,14 +4,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { minifyHtml } from "./minify-html.js";
 
-let renderer; // Loaded when needed: a build may have all its Markdown cached
+let renderer; // Of this thread. Loaded when needed: a build may have all its Markdown cached
 
 export const JOBS = {
   // Markdown sources => their HTML
-  async parse(sources) {
+  async parse({ sources, highlight }) {
     if (!renderer) {
       const { MarkdownRenderer } = await import("./markdown.js");
-      renderer = new MarkdownRenderer();
+      renderer = new MarkdownRenderer({ highlight });
     }
     return sources.map((source) => renderer.parse(source));
   },
