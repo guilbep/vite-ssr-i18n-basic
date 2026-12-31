@@ -24,6 +24,7 @@ export class PageRenderer {
     this.eta = options.eta; // Eta instance
     this.globals = options.globals || {}; // Template helpers spread into every render
     this.markdown = options.markdown; // MarkdownRenderer for .md pages
+    this.checks = null; // SiteChecks, during a build that has them
     this.isProduction = false;
     this.assetHashes = {};
   }
@@ -117,7 +118,12 @@ export class PageRenderer {
     const meta = this.localesMeta[locale] || {};
 
     // Create translator for this locale
-    const translator = makeTranslator(localeData, locale, this.defaultLocale);
+    const translator = makeTranslator(
+      localeData,
+      locale,
+      this.defaultLocale,
+      this.checks && ((key, shown) => this.checks.missingTranslation(page, key, shown)),
+    );
 
     try {
       const { navItems, navItemsMap } = this.navigation(locale, routesConfig);
@@ -166,8 +172,14 @@ export class PageRenderer {
         : this.eta.render(templateName, data);
 
       // Update link rewriting to be aware of routes
-      html = rewriteLinksWithRoutes(html, locale, routesConfig, this.linkRewrite, pageKey, (path) =>
-        statSync(join("public", path), { throwIfNoEntry: false })?.isFile(),
+      html = rewriteLinksWithRoutes(
+        html,
+        locale,
+        routesConfig,
+        this.linkRewrite,
+        pageKey,
+        (path) => statSync(join("public", path), { throwIfNoEntry: false })?.isFile(),
+        this.checks ? (url, link) => this.checks.link(page, url, link) : undefined,
       );
 
       return html;

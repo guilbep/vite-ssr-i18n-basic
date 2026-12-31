@@ -45,6 +45,7 @@ import { MarkdownRenderer } from "./utils/markdown.js";
 import { listFiles } from "./utils/files.js";
 import { BuildState, siteKey } from "./utils/build-state.js";
 import { contentKey } from "./utils/cache.js";
+import { SiteChecks, formatProblems } from "./utils/site-checks.js";
 import {
   parsePageFile,
   loadRoutesConfig,
@@ -89,6 +90,7 @@ export function multiLocalePlugin(options = {}) {
     // more than one locale; with one, it would overwrite a page routed to /.
     emitRootRedirect = locales.length > 1,
     minifyHtml = true,
+    checks = "warn", // Missing translations and broken links: "warn", "error" or false
     incremental = false, // Production builds skip the pages that did not change
     markdown = {}, // { layout, eta, extensions } for .md pages
   } = options;
@@ -111,6 +113,10 @@ export function multiLocalePlugin(options = {}) {
     throw new Error("locales must be a non-empty array");
   }
 
+  if (![false, "warn", "error"].includes(checks)) {
+    throw new Error('checks must be "warn", "error" or false');
+  }
+
   if (!locales.includes(defaultLocale)) {
     throw new Error(`defaultLocale "${defaultLocale}" must be included in locales array`);
   }
@@ -122,6 +128,9 @@ export function multiLocalePlugin(options = {}) {
   let currentRoutes = null; // Routes of the last generatePages()
   let configFiles = []; // vite.config.js and what it imports
   let cacheDir = null; // Vite's cacheDir, set in configResolved
+  let buildState = null; // BuildState of the last incremental build
+  let built = false; // Whether this build wrote its files
+  const siteChecks = checks ? new SiteChecks() : null;
 
   // Initialize component modules with correct output directory
   const assetProcessor = new AssetProcessor({
@@ -500,6 +509,7 @@ export function multiLocalePlugin(options = {}) {
     pageRenderer.markdown.cache?.save({ all: changed.length === pages.length });
     for (const page of changed) state.wrote(page.file, output(page), sourceKey(page));
     state.save();
+    buildState = state;
     return changed.length;
   }
 
@@ -961,6 +971,8 @@ export function multiLocalePlugin(options = {}) {
           assetProcessor.imageCacheDir = `${cachePrefix()}-images`;
           pageRenderer.markdown.openCache(`${cachePrefix()}-markdown.json`);
         }
+        siteChecks?.clear();
+        pageRenderer.checks = isProduction ? siteChecks : null;
         // Process assets for both dev and production
         await assetProcessor.processAssets();
         await generatePages();
@@ -979,7 +991,27 @@ export function multiLocalePlugin(options = {}) {
     async writeBundle() {
       if (isProduction) {
         console.log("✅ Multi-locale build complete!");
+        built = true;
       }
+    },
+
+    // Last, as other plugins may add files that pages link to
+    closeBundle: {
+      order: "post",
+      sequential: true,
+      handler() {
+        if (!built || !siteChecks) return;
+        built = false;
+        const { problems, pages } = siteChecks.find({ dir: currentOutputDir, dataDir });
+        if (problems.length === 0) return;
+        if (buildState) {
+          // So that the next build finds them too
+          for (const page of pages) buildState.forget(page.file);
+          buildState.save();
+        }
+        if (checks === "error") throw new Error(formatProblems(problems));
+        console.warn(`⚠️  ${formatProblems(problems)}`);
+      },
     },
   };
 }

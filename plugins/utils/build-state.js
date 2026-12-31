@@ -66,6 +66,11 @@ export class BuildState {
     this.pages[name] = [sourceKey, stamp(output)];
   }
 
+  // Render it again next time, whatever happens to its source
+  forget(name) {
+    delete this.pages[name];
+  }
+
   save() {
     writeCacheFile(this.file, JSON.stringify({ site: this.site, pages: this.pages }));
   }

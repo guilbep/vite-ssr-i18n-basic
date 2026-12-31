@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Added
 
+- A production build lists missing translations and links to pages or files that do not exist. `checks: "error"` makes it fail on them, `checks: false` turns this off.
 - Templates can use `siteUrl`. Search engines only accept `hreflang` links with full addresses: `absoluteUrl(getLocalizedUrl(currentPage, l), siteUrl)`.
 - `incremental: true` makes a production build skip the pages whose source, layouts, translations, routes and assets are the same as when it last wrote them: 2,000 unchanged pages take 0.3 s. Off by default: a template that shows the date, or reads files on its own, would keep its old output.
 
@@ -22,6 +23,9 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Fixed
 
+- A link such as `about.md#team` or `/about?x=1` leads to the page's translated address, like `about.md` does.
+- `getLocalizedUrl('/about.html', 'fr')` finds the page's French address, as links in a page do. It gave `/fr/about.html` even when the page was at `/fr/a-propos`.
+- A link to a public file with a space or an accent in its name is left alone. It got the language in front, and led nowhere.
 - `vite preview` and the dev server answer an unknown URL with a 404. The preview used to show the home page, which hid broken links. Set `appType: "spa"` in `vite.config.js` to go back.
 - A translation file that is not valid JSON fails the build. It went on, with the translation keys in the pages.
 - Edits to CSS and JS did not show in the browser during development: the dev server let it keep them for a year. **Reload once without the cache (Ctrl+Shift+R, or Cmd+Shift+R) after upgrading**, to drop the copies it still has.

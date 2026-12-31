@@ -4,5 +4,5 @@
 <p><%= t('homepage.greeting', { name: 'User' }) %></p>
 
 <nav>
-  <a href="/<%= locale %>/about.html"><%= t('navigation.about') || 'About' %></a>
+  <a href="<%= getRouteUrl('about') %>"><%= t('navigation.about') || 'About' %></a>
 </nav>

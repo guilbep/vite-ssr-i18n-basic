@@ -15,7 +15,10 @@ const has = (html, ...parts) => {
 test("demo", { concurrency: true }, async (t) => {
   const site = createSite(t, "demo");
   site.write("public/logo.png", "logo");
-  site.write("src/pages/links.md", "# Links\n\n![logo](/logo.png)\n\n[about](/about)\n");
+  site.write(
+    "src/pages/links.md",
+    "# Links\n\n![logo](/logo.png)\n\n[about](/about) [team](about.md?a=1#team)\n",
+  );
   site.write("src/assets/js/app.js", 'const u = "https://example.com"\nlet a = 1\n');
   await built(site);
 
@@ -50,6 +53,13 @@ test("demo", { concurrency: true }, async (t) => {
       'href="/fr/a-propos"',
     );
     has(site.read("dist/sitemap-en.xml"), 'hreflang="fr" href="https://example.com/fr/a-propos"');
+  });
+
+  await t.test("finds a page by its key written as a link", () => {
+    has(site.read("dist/fr/links.html"), 'href="/fr/a-propos?a=1#team"');
+    has(site.read("dist/en/about.html"), 'href="/fr/a-propos"');
+    has(site.read("dist/fr/index.html"), 'href="/fr/a-propos"');
+    assert.ok(!site.read("dist/fr/a-propos.html").includes("/fr/about"));
   });
 
   await t.test("leaves links to public files alone", () => {
@@ -93,7 +103,7 @@ test("single locale", async (t) => {
       site.read("dist/de/guide.html"),
       "<title>Guide</title>",
       '<h2 id="getting-started">',
-      "more.html#details",
+      "/more#details",
       "&lt;%= not.evaluated %&gt;",
       "<footer>fixture</footer>",
     );
@@ -106,7 +116,7 @@ test("single locale", async (t) => {
       'src="/de/frontend/img/branch.svg"',
       'href="/de/guide"',
       'href="/de/frontend/more"',
-      'href="/de/frontend/more.html#top"',
+      'href="/de/frontend/more#top"',
     );
     assert.ok(site.exists("dist/de/frontend/img/branch.svg"));
     assert.ok(site.exists("dist/de/img/dot.svg"));
@@ -120,9 +130,9 @@ test("single locale", async (t) => {
       'src="/frontend/img/branch.svg"',
       'href="/guide"',
       'href="/frontend/more"',
-      'href="/frontend/more.html#top"',
+      'href="/frontend/more#top"',
     );
-    has(site.read("dist/guide.html"), 'src="/img/dot.svg"', 'href="/more.html#details"');
+    has(site.read("dist/guide.html"), 'src="/img/dot.svg"', 'href="/more#details"');
   });
 });
 
@@ -210,7 +220,7 @@ test("an incremental build renders what changed, and nothing else", async (t) =>
   site.edit(
     "vite.config.js",
     "createMultiLocalePlugin({",
-    "createMultiLocalePlugin({\n incremental: true,",
+    "createMultiLocalePlugin({\n incremental: true,\n checks: false,",
   );
   site.write("src/pages/one.md", "# One\n\n[logo](/logo.png)\n");
   site.write("src/pages/two.md", "# Two\n");
@@ -307,5 +317,49 @@ test("a large site is built on several cores, with the same result", async (t) =
     const { ok, log } = await large.build();
     assert.ok(!ok);
     assert.match(log, /Error rendering \/en\/page-60/);
+  });
+});
+
+test("a build finds missing translations and broken links", async (t) => {
+  const site = createSite(t, "demo");
+  await t.test("none in the demo", async () => {
+    const { ok, log } = await site.build();
+    assert.ok(ok, log);
+    assert.doesNotMatch(log, /problems? found/);
+  });
+
+  site.write("public/my file.pdf", "pdf");
+  site.edit("vite.config.js", "emit404s: true,", "emit404s: true,\n      incremental: true,");
+  site.edit("vite.config.js", "defineConfig({", 'defineConfig({\n  cacheDir: ".cache",');
+  site.edit("src/data/fr.json", '"subtitle"', '"soustitre"');
+  site.write(
+    "src/pages/links.md",
+    `---\neta: true\n---\n<%= t("no.such") %> [ok](about.md) [ok](/about) [ok](/en/) [ok](#x)
+[ok](https://example.org/gone) [ok](</my file.pdf>) [ok](about.md?a=1#b)
+[page](gone.md#part) ![image](gone.png) [file](/gone.pdf)`,
+  );
+  const expected = [
+    /fr\.json has no "homepage\.subtitle": index\.eta shows the "en" text/,
+    /en\.json has no "no\.such": links\.md shows the key/,
+    /fr\.json has no "no\.such": links\.md shows the key/,
+    /\/en\/gone\.html \(written "gone\.html#part"\) does not exist: linked from links\.md/,
+    /\/fr\/gone\.png/,
+    /\/en\/gone\.pdf/,
+    /9 problems found/,
+  ];
+  // An incremental build that renders nothing new still lists them
+  for (const run of ["first", "second"]) {
+    await t.test(`listed by the ${run} build`, async () => {
+      const { ok, log } = await site.build();
+      assert.ok(ok, log);
+      for (const problem of expected) assert.match(log, problem);
+    });
+  }
+
+  await t.test('fails the build with checks: "error"', async () => {
+    site.edit("vite.config.js", "emit404s: true,", 'emit404s: true,\n      checks: "error",');
+    const { ok, log } = await site.build();
+    assert.ok(!ok);
+    for (const problem of expected) assert.match(log, problem);
   });
 });
