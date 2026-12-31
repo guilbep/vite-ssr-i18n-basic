@@ -621,6 +621,8 @@ export function multiLocalePlugin(options = {}) {
   function sendFile(res, file) {
     const type = MIME_TYPES[extname(file).toLowerCase()] || "application/octet-stream";
     res.setHeader("Content-Type", type);
+    // Otherwise a reload after an edit shows the old stylesheet or script
+    if (!isProduction) res.setHeader("Cache-Control", "no-store");
     res.end(readFileSync(file, type === "text/html" ? "utf8" : undefined));
   }
 
@@ -638,7 +640,8 @@ export function multiLocalePlugin(options = {}) {
     if (urlPath.startsWith("/assets/")) {
       const file = outputFile(urlPath);
       if (file) {
-        res.setHeader("Cache-Control", "public, max-age=31536000"); // 1 year cache
+        // Built names change with the content. Development ones don't: see sendFile
+        if (isProduction) res.setHeader("Cache-Control", "public, max-age=31536000");
         return sendFile(res, file);
       }
     }

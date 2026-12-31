@@ -47,6 +47,12 @@ for (const mode of ["dev", "preview"]) {
       });
     }
 
+    await t.test("caches assets only when their name has a hash", async () => {
+      const res = await fetch(`${url}/assets/sample.woff2`);
+      const expected = mode === "dev" ? "no-store" : "public, max-age=31536000";
+      assert.equal(res.headers.get("cache-control"), expected);
+    });
+
     await t.test("serves nothing from outside the output directory", async () => {
       site.write("secret.txt", "outside-output-file");
       for (const path of ["/assets/%2e%2e/%2e%2e/secret.txt", "/en/../../secret.txt"]) {
