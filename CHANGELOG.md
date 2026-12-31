@@ -19,6 +19,7 @@ All notable changes to this project are documented in this file. Format loosely 
 - The generated 404 page and webmanifest no longer show key names such as `404.title` for missing translations, and the `INPLUGS` placeholder is gone from the webmanifest and root redirect (#37).
 - Sitemap entries list the page in every locale as `hreflang` alternates, not only in their own (#38).
 - Locales such as `pt-BR` work throughout: `about.pt-BR.eta` is a variant of `about`, `getLocalizedUrl` recognises the locale, and the root redirect matches the browser language to it (#40).
+- `getLocalizedUrl` turns a path into the route of the same page in the other locale (`/en/about` → `/fr/a-propos`), so `hreflang` links on pages with localized paths are no longer dead.
 
 ### Security
 - `npm audit` reports no advisories, in production or development dependencies (#12, #34, #35).

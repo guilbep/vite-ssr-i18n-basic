@@ -6,7 +6,7 @@ import {
   getPageKey,
   getAllRoutePaths,
   makeTranslator,
-  stripLocale,
+  getLocalizedUrl,
   rewriteLinksWithRoutes,
   loadLocaleData,
   loadMetaData,
@@ -174,18 +174,13 @@ export class PageRenderer {
           generator: "Multi-locale Static Site Generator v1.0",
         },
         isCurrentLocale: (l) => l === locale,
-        getLocalizedUrl: (pageKeyOrPath, targetLocale = locale) => {
-          // If it's a page key, look up the route
-          const targetRoute = getRoutePath(
+        getLocalizedUrl: (pageKeyOrPath, targetLocale = locale) =>
+          getLocalizedUrl(
             pageKeyOrPath,
             targetLocale,
+            this.locales,
             routesConfig,
-          );
-          if (targetRoute) return targetRoute;
-
-          // Otherwise try to convert existing path
-          return `/${targetLocale}/${stripLocale(pageKeyOrPath, this.locales)}`;
-        },
+          ),
         // Helper function to get route for a specific page key and locale
         getRouteUrl: (pageKey, targetLocale = locale) => {
           return getRoutePath(pageKey, targetLocale, routesConfig) || "#";

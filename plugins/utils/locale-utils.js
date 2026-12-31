@@ -40,11 +40,25 @@ export function parsePageFile(rel, locales) {
   return { key: locale ? stem.slice(0, -locale.length - 1) : stem, locale };
 }
 
-// `/fr/contact` → `contact`: a path without the configured locale it starts
-// with, or without its leading slash.
-export function stripLocale(path, locales) {
-  const locale = locales.find((l) => path.startsWith(`/${l}/`));
-  return path.slice(locale ? locale.length + 2 : 0).replace(/^\//, "");
+// URL of a page in another locale, from its key or its path in any locale:
+// `about` or `/en/about` → `/fr/a-propos`. For a path that is not a route,
+// only the locale it starts with is replaced.
+export function getLocalizedUrl(keyOrPath, locale, locales, routesConfig) {
+  const byKey = getRoutePath(keyOrPath, locale, routesConfig);
+  if (byKey) return byKey;
+
+  const bare = (path) => path?.replace(/\/$/, "").replace(/\.html$/, "");
+  for (const { key } of routesConfig.routes || []) {
+    const isThisRoute = locales.some(
+      (l) => bare(getRoutePath(key, l, routesConfig)) === bare(keyOrPath),
+    );
+    const url = isThisRoute && getRoutePath(key, locale, routesConfig);
+    if (url) return url;
+  }
+
+  const from = locales.find((l) => keyOrPath.startsWith(`/${l}/`));
+  const rest = keyOrPath.slice(from ? from.length + 2 : 0).replace(/^\//, "");
+  return `/${locale}/${rest}`;
 }
 
 // Helper function to get all route paths for a page key across all locales

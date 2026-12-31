@@ -8,7 +8,7 @@ import {
   loadLocaleData,
   findTranslation,
   makeTranslator,
-  stripLocale,
+  getLocalizedUrl,
 } from "../utils/locale-utils.js";
 
 const TEMPLATES_DIR = fileURLToPath(new URL("../templates", import.meta.url));
@@ -138,16 +138,13 @@ export class NotFoundGenerator {
         currentPage: "/404.html",
         page: { slug: "404" },
         isCurrentLocale: (l) => l === locale,
-        getLocalizedUrl: (pageKeyOrPath, targetLocale = locale) => {
-          const targetRoute = getRoutePath(
+        getLocalizedUrl: (pageKeyOrPath, targetLocale = locale) =>
+          getLocalizedUrl(
             pageKeyOrPath,
             targetLocale,
+            this.locales,
             routesConfig,
-          );
-          if (targetRoute) return targetRoute;
-
-          return `/${targetLocale}/${stripLocale(pageKeyOrPath, this.locales)}`;
-        },
+          ),
         getRouteUrl: (pageKey, targetLocale = locale) => {
           return getRoutePath(pageKey, targetLocale, routesConfig) || "#";
         },
