@@ -8,6 +8,7 @@ import {
   loadLocaleData,
   findTranslation,
   makeTranslator,
+  stripLocale,
 } from "../utils/locale-utils.js";
 
 const TEMPLATES_DIR = fileURLToPath(new URL("../templates", import.meta.url));
@@ -145,8 +146,7 @@ export class NotFoundGenerator {
           );
           if (targetRoute) return targetRoute;
 
-          const cleanPath = pageKeyOrPath.replace(/^\/([a-z]{2})\//, "");
-          return `/${targetLocale}/${cleanPath.startsWith("/") ? cleanPath.slice(1) : cleanPath}`;
+          return `/${targetLocale}/${stripLocale(pageKeyOrPath, this.locales)}`;
         },
         getRouteUrl: (pageKey, targetLocale = locale) => {
           return getRoutePath(pageKey, targetLocale, routesConfig) || "#";

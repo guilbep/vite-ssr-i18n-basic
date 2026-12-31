@@ -6,6 +6,7 @@ import {
   getPageKey,
   getAllRoutePaths,
   makeTranslator,
+  stripLocale,
   rewriteLinksWithRoutes,
   loadLocaleData,
   loadMetaData,
@@ -183,8 +184,7 @@ export class PageRenderer {
           if (targetRoute) return targetRoute;
 
           // Otherwise try to convert existing path
-          const cleanPath = pageKeyOrPath.replace(/^\/([a-z]{2})\//, "");
-          return `/${targetLocale}/${cleanPath.startsWith("/") ? cleanPath.slice(1) : cleanPath}`;
+          return `/${targetLocale}/${stripLocale(pageKeyOrPath, this.locales)}`;
         },
         // Helper function to get route for a specific page key and locale
         getRouteUrl: (pageKey, targetLocale = locale) => {

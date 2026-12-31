@@ -26,8 +26,11 @@
         return cookieLocale;
       }
       const userLang = (navigator.language || navigator.userLanguage).toLowerCase();
-      const browserLocale = userLang.split('-')[0];
-      return supportedLocales.includes(browserLocale) ? browserLocale : defaultLocale;
+      // The exact locale (pt-BR), else one of the same language (pt)
+      const language = (code) => code.toLowerCase().split('-')[0];
+      return supportedLocales.find(l => l.toLowerCase() === userLang)
+        || supportedLocales.find(l => language(l) === language(userLang))
+        || defaultLocale;
     }
 
     function redirect() {

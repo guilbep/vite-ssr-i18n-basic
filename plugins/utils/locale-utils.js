@@ -36,9 +36,15 @@ export function getPageKey(filename) {
 // configured locale; otherwise `about.fr` is a page key of its own.
 export function parsePageFile(rel, locales) {
   const stem = rel.replace(/\.(eta|md)$/, "");
-  const match = stem.match(/\.([a-z]{2})$/);
-  const locale = match && locales.includes(match[1]) ? match[1] : null;
-  return { key: locale ? stem.slice(0, -3) : stem, locale };
+  const locale = locales.find((l) => stem.endsWith(`.${l}`)) ?? null;
+  return { key: locale ? stem.slice(0, -locale.length - 1) : stem, locale };
+}
+
+// `/fr/contact` → `contact`: a path without the configured locale it starts
+// with, or without its leading slash.
+export function stripLocale(path, locales) {
+  const locale = locales.find((l) => path.startsWith(`/${l}/`));
+  return path.slice(locale ? locale.length + 2 : 0).replace(/^\//, "");
 }
 
 // Helper function to get all route paths for a page key across all locales
