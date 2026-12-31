@@ -104,7 +104,8 @@ export class AssetProcessor {
 
     // Optional webp sibling (for png/jpg/jpeg/avif)
     let webpPhysical = null;
-    if (WEBP_CONVERTIBLE_EXTENSIONS.includes(extLower)) {
+    const hasOwnWebp = this.imageNames.has(`${name}.webp`); // made by hand: use that
+    if (WEBP_CONVERTIBLE_EXTENSIONS.includes(extLower) && !hasOwnWebp) {
       const webpLogical = `${publicImgDir}/${name}.webp`;
       webpPhysical = this.isProduction ? `${publicImgDir}/${name}.${hash}.webp` : webpLogical;
 
@@ -130,12 +131,13 @@ export class AssetProcessor {
     };
   }
 
-  #pruneOldHashedFiles(dir, baseName, keepHash, ext) {
-    // remove old name.<hash>.<ext> siblings
+  // Remove old name.<hash>.<ext> siblings, but none that this build makes:
+  // `logo.big.png` looks like a version of `logo.png`
+  #pruneOldHashedFiles(dir, baseName, ext) {
     const prefix = `${baseName}.`;
     try {
       for (const f of readdirSync(dir)) {
-        if (f.startsWith(prefix) && f.endsWith(ext) && !f.includes(keepHash)) {
+        if (f.startsWith(prefix) && f.endsWith(ext) && !this.imageOutputs.has(f)) {
           try {
             unlinkSync(join(dir, f));
           } catch {}
@@ -235,7 +237,7 @@ export class AssetProcessor {
   // The files made from an image: the image itself, recompressed, and a WebP
   // version for the formats that get one. Encoding takes from 0.1 to several
   // seconds, so the results are kept in imageCacheDir.
-  async optimizeImage(content, ext) {
+  async optimizeImage(content, ext, withWebp) {
     if (ext === ".svg" || ext === ".gif") return { main: content };
 
     const { default: sharp } = await import("sharp");
@@ -255,10 +257,7 @@ export class AssetProcessor {
       if (cached) writeCacheFile(cached, encoded);
       return encoded;
     };
-    const [main, webp] = await Promise.all([
-      encode(ext),
-      WEBP_CONVERTIBLE_EXTENSIONS.includes(ext) ? encode(".webp") : undefined,
-    ]);
+    const [main, webp] = await Promise.all([encode(ext), withWebp ? encode(".webp") : undefined]);
     return { main, webp };
   }
 
@@ -491,6 +490,8 @@ export class AssetProcessor {
 
     const imageFiles = this.#assetFiles("images", OPTIMIZABLE_IMAGE_EXTENSIONS);
     this.usedImages = new Set();
+    this.imageNames = new Set(imageFiles.map((file) => basename(file)));
+    this.imageOutputs = new Set(); // names of the files that this build makes
     if (imageFiles.length === 0) {
       console.log(`  ℹ️  No image files found in assets/images`);
       return;
@@ -516,6 +517,9 @@ export class AssetProcessor {
 
       const publicImgDir = "/assets/images"; // public URL base
       const outputs = this.#imageOutputsFor(fileName, hash, ext, imgDir, publicImgDir);
+      for (const file of [outputs.fs.main, outputs.fs.webp]) {
+        if (file) this.imageOutputs.add(basename(file));
+      }
 
       if (!this.isProduction) {
         const needCopy =
@@ -535,7 +539,7 @@ export class AssetProcessor {
         let files = { main: content };
         let result = "copied";
         try {
-          files = await this.optimizeImage(content, ext);
+          files = await this.optimizeImage(content, ext, Boolean(outputs.fs.webp));
           if (files.main !== content) {
             const change = (files.main.length / content.length - 1) * 100;
             result = `${content.length}B → ${files.main.length}B, ${change.toFixed(1)}%`;
@@ -544,10 +548,10 @@ export class AssetProcessor {
           console.warn(`⚠️  Image optimization failed for ${imagePath}:`, error.message);
         }
         // Remove the outputs of earlier versions of the image
-        this.#pruneOldHashedFiles(imgDir, name, hash, ext);
+        this.#pruneOldHashedFiles(imgDir, name, ext);
         writeFileSync(outputs.fs.main, files.main);
         if (files.webp) {
-          this.#pruneOldHashedFiles(imgDir, name, hash, ".webp");
+          this.#pruneOldHashedFiles(imgDir, name, ".webp");
           writeFileSync(outputs.fs.webp, files.webp);
         }
         console.log(
