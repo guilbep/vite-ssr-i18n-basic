@@ -22,6 +22,7 @@ All notable changes to this project are documented in this file. Format loosely 
 - Locales such as `pt-BR` work throughout: `about.pt-BR.eta` is a variant of `about`, `getLocalizedUrl` recognises the locale, and the root redirect matches the browser language to it (#40).
 - `getLocalizedUrl` turns a path into the route of the same page in the other locale (`/en/about` → `/fr/a-propos`), so `hreflang` links on pages with localized paths are no longer dead.
 - The dev server regenerates pages when `routes.config.json` changes (#39).
+- Root-relative links to files in `public/` (`/logo.png`) no longer get the locale prefix (#36).
 
 ### Security
 - `npm audit` reports no advisories, in production or development dependencies (#12, #34, #35).

@@ -203,6 +203,7 @@ export function rewriteLinksWithRoutes(
   routesConfig,
   linkRewrite,
   pageKey = "",
+  isPublicFile = () => false, // root-relative path of a file copied as is
 ) {
   if (linkRewrite === "off") return html;
 
@@ -212,8 +213,10 @@ export function rewriteLinksWithRoutes(
   );
   // An empty basePath ("") would match every link, so it never counts here.
   const prefixes = Object.values(routesConfig.basePath || {}).filter(Boolean);
-  const hasPrefix = (link) =>
-    prefixes.some((p) => link === p || link.startsWith(`${p}/`));
+  const isFinal = (link) =>
+    UNTOUCHED_LINK_RE.test(link) ||
+    prefixes.some((p) => link === p || link.startsWith(`${p}/`)) ||
+    (link.startsWith("/") && isPublicFile(link.replace(/[?#].*$/, "")));
 
   const pageDir = posix.dirname(pageKey); // "." for a top-level page
 
@@ -236,11 +239,11 @@ export function rewriteLinksWithRoutes(
 
   return html
     .replace(/href="([^"]*?)"/g, (match, href) => {
-      if (UNTOUCHED_LINK_RE.test(href) || hasPrefix(href)) return match;
+      if (isFinal(href)) return match;
       return `href="${routeFor(href) || resolveLink(href)}"`;
     })
     .replace(/src="([^"]*?)"/g, (match, src) => {
-      if (UNTOUCHED_LINK_RE.test(src) || hasPrefix(src)) return match;
+      if (isFinal(src)) return match;
       return `src="${resolveLink(src)}"`;
     });
 }

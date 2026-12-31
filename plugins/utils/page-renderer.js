@@ -199,6 +199,8 @@ export class PageRenderer {
         routesConfig,
         this.linkRewrite,
         pageKey,
+        (path) =>
+          statSync(join("public", path), { throwIfNoEntry: false })?.isFile(),
       );
 
       // Minify HTML in production
