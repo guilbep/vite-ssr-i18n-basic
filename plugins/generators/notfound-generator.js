@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync, mkdirSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
-import { minify } from "html-minifier-terser";
+import { minifyHtml } from "../utils/minify-html.js";
 import { Eta } from "eta";
 import {
   getRoutePath,
@@ -74,12 +74,7 @@ export class NotFoundGenerator {
       }
 
       if (this.isProduction && this.minifyHtml) {
-        html = await minify(html, {
-          removeComments: true,
-          collapseWhitespace: true,
-          minifyCSS: true,
-          minifyJS: true,
-        });
+        html = minifyHtml(html);
       }
 
       // Write 404 to the locale-specific directory structure from routes.

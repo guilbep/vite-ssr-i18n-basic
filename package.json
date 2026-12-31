@@ -37,7 +37,7 @@
   },
   "homepage": "https://github.com/guilbep/vite-ssr-i18n-basic#readme",
   "scripts": {
-    "test": "npm run build && node -e \"console.log('✅ Build test passed!')\"",
+    "test": "node --test \"test/*.test.js\" && npm run build",
     "start": "vite",
     "dev": "vite dev",
     "build": "vite build",
@@ -59,19 +59,17 @@
   },
   "dependencies": {
     "chokidar": "^3.6.0",
-    "eta": "^4.6.0",
-    "glob": "^11.0.3",
-    "html-minifier-terser": "^7.2.0",
-    "js-yaml": "^5.4.2",
-    "marked": "^18.0.14"
+    "eta": "^4.6.1",
+    "js-yaml": "^5.6.1",
+    "marked": "^18.4.4"
   },
   "optionalDependencies": {
     "sharp": "^0.35.5"
   },
   "devDependencies": {
-    "@lhci/cli": "^0.15.1",
-    "lighthouse": "^13.5.0",
-    "vite": "^8.3.1",
-    "wait-on": "^8.0.4"
+    "@lhci/cli": "^0.18.0",
+    "lighthouse": "^13.9.1",
+    "vite": "^8.4.5",
+    "wait-on": "^9.5.1"
   }
 }
