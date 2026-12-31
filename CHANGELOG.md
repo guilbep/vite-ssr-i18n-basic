@@ -14,6 +14,7 @@ All notable changes to this project are documented in this file. Format loosely 
 - The dev server shows errors in the browser: a page that fails to render, and a `routes.config.json` or translation file that is not valid JSON.
 - The dev server renders a page when it is opened instead of rendering the whole site first and after every edit. On 2,000 pages, the first one shows after 0.4 s instead of 2.2 s, and an edit to a layout after 35 ms instead of 1.5 s. Changes that come together make one rebuild. An error in a page is reported when the page is opened.
 - Images are encoded in parallel and kept in Vite's `cacheDir` between builds. 12 photos took 26 s in every build that started without `dist`; on 4 cores they now take 6 s the first time and 0.3 s after that. PNGs are compressed with sharp's effort 7 instead of 10: about the same size in half the time.
+- Large sites parse their Markdown on several cores: a first build of 2,000 different pages takes 0.9 s instead of 1.7 s. Sites under about 1.5 MB of Markdown, or with `markdown.extensions`, use one core as before.
 - Parsed Markdown is kept in `cacheDir` too: 2,000 pages build in 0.6 s instead of 1.2 s when most did not change. See "Faster builds in CI" in the README.
 - `yaml` replaces `js-yaml` and its dependency `argparse`.
 
@@ -31,6 +32,7 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Internal
 
+- `bench/compare.js` times the same site with Hugo, Eleventy, Astro, VitePress and Zensical. The results are in the README.
 - CI covers Windows, macOS and Vite 5, runs without an npm cache, and checks the contents of the package in `npm test`. The release job uses only GitHub's own actions.
 
 ## [3.4.0] – 2026-12-31

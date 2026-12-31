@@ -7,7 +7,7 @@ A Vite plugin that turns [Eta](https://eta.js.org/) templates + locale JSON file
 
 - **i18n without repeating templates:** write a page once, get it in every locale.
 - **Markdown inside your templates:** `.md` files render straight into an Eta layout.
-- **Fast:** 1,000 Markdown files in two locales (2,000 pages) build in 1.6 s, where Eleventy 3.2 takes 2.2 s on the same content and machine. Time it on yours with `npm run bench`.
+- **Fast:** 2,000 Markdown pages build in 0.9 s, and in 0.3 s after an edit. See [how it compares](#speed) with Hugo, Eleventy, Astro, VitePress and Zensical.
 - **Few dependencies:** `eta`, `marked` and `yaml`, none of which has dependencies of its own, plus `sharp` if you want image optimisation.
 
 Designed to be light: the [demo site](./src) ships under 8 KB total transfer per locale.
@@ -215,6 +215,27 @@ createMultiLocalePlugin({
   },
 });
 ```
+
+## Speed
+
+2,000 different Markdown pages, half in English and half in French, in seconds:
+
+| | First build | Nothing changed | One page edited |
+|---|--:|--:|--:|
+| **vite-ssr-i18n-basic**, `incremental` | 0.98 | **0.24** | **0.34** |
+| **vite-ssr-i18n-basic** | 0.92 | 0.71 | 0.75 |
+| Hugo 0.172 | **0.67** | 0.64 | 0.83 |
+| Eleventy 3.2 | 1.51 | 1.54 | 1.70 |
+| Astro 7.5 | 4.55 | 3.97 | 4.09 |
+| VitePress 1.6 | 23.04 | 22.65 | 22.80 |
+| Zensical 0.1.8 | 38.43 | 4.44 | 4.46 |
+
+Best of 3, on 4 cores (Xeon, 2.3 GHz) with Node 22, on 31 December 2026. All have the same content in a plain layout, without syntax highlighting. It is not the same job for each:
+
+- VitePress also makes a client-side app, and Zensical a full documentation theme, with a search index and a menu of all pages.
+- This plugin also minifies the HTML and writes sitemaps, which the others were not asked to.
+
+Run it on your machine with `node bench/compare.js <folder>`.
 
 ## Co-located page variants
 
