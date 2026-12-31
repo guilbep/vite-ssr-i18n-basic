@@ -2,10 +2,33 @@
 // then the layout. Pages render straight from source, so the dev watcher
 // on pagesDir reloads them like `.eta` pages.
 import { readFileSync } from "fs";
-import { load } from "js-yaml";
+import { createRequire } from "module";
+import { fileURLToPath } from "url";
 import { Marked } from "marked";
+import { contentKey, TextCache } from "./cache.js";
 
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+
+const require = createRequire(import.meta.url);
+
+// A line `key: some text` which YAML reads as just that. Anything it could
+// read otherwise (quotes, numbers, `: `, ` #`, …) is not plain.
+const PLAIN_LINE_RE = /^([A-Za-z]\w*): +([A-Za-z][\w ,.()!?'/-]*?) *$/;
+const KEYWORD_RE = /^(true|false|null)$/i;
+
+// Most frontmatter is a few plain lines, and reading those here is faster than
+// loading a YAML parser. Undefined when it takes one.
+export function parsePlainFrontmatter(source) {
+  const data = {};
+  for (const line of source.split(/\r?\n/)) {
+    const [, key, value] = PLAIN_LINE_RE.exec(line) ?? [];
+    if (!key || KEYWORD_RE.test(key) || KEYWORD_RE.test(value) || Object.hasOwn(data, key)) {
+      return undefined;
+    }
+    data[key] = value;
+  }
+  return data;
+}
 
 // GitHub-style heading slug from the heading's HTML: drop tags, entities
 // and punctuation, lowercase, one dash per space.
@@ -24,7 +47,7 @@ export function parseFrontmatter(source) {
   const match = source.match(FRONTMATTER_RE);
   if (!match) return { frontmatter: {}, body: source };
   return {
-    frontmatter: load(match[1]) ?? {},
+    frontmatter: parsePlainFrontmatter(match[1]) ?? require("yaml").parse(match[1]) ?? {},
     body: source.slice(match[0].length),
   };
 }
@@ -35,6 +58,7 @@ export class MarkdownRenderer {
     this.eta = options.eta ?? false; // run Eta over the source first
     this.etaPass = options.etaPass; // Eta instance for that pass
     this.ids = new Set(); // heading ids already used on the current page
+    this.cache = null; // TextCache of a production build
     this.page = {}; // last file read, and what was parsed from it
 
     const ids = this.ids;
@@ -59,7 +83,23 @@ export class MarkdownRenderer {
         token.href = token.href.replace(/\.md(#|\?|$)/, ".html$1");
       },
     });
-    this.marked.use(...(options.extensions || []));
+    const extensions = options.extensions || [];
+    this.marked.use(...extensions);
+    // An extension can read anything: no key would tell when it changed
+    this.cacheable = extensions.length === 0;
+  }
+
+  // Keep the HTML of each Markdown source from one build to the next
+  openCache(file) {
+    if (!this.cacheable) return;
+    const files = [fileURLToPath(import.meta.url), require.resolve("marked")];
+    const code = files.map((path) => readFileSync(path, "utf8"));
+    this.cache = new TextCache(file, contentKey(code.join("")));
+  }
+
+  parse(source) {
+    this.ids.clear();
+    return this.marked.parse(source);
   }
 
   // Page HTML for one `.md` file. `data` is what `.eta` pages get; `eta`
@@ -72,9 +112,9 @@ export class MarkdownRenderer {
     const { frontmatter, body } = this.page;
     const source = (frontmatter.eta ?? this.eta) ? this.etaPass.renderString(body, data) : body;
     if (source !== this.page.source) {
-      this.ids.clear();
+      const parse = () => this.parse(source);
       this.page.source = source;
-      this.page.content = this.marked.parse(source);
+      this.page.content = this.cache ? this.cache.get(source, parse) : parse();
     }
     const { content } = this.page;
     const h1 = source.match(/^#\s+(.+)$/m);

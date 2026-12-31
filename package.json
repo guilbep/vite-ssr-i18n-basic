@@ -60,8 +60,8 @@
   },
   "dependencies": {
     "eta": "^4.6.1",
-    "js-yaml": "^5.6.1",
-    "marked": "^18.4.4"
+    "marked": "^18.4.4",
+    "yaml": "^2.9.1"
   },
   "optionalDependencies": {
     "sharp": "^0.35.5"

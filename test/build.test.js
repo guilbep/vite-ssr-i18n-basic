@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSite } from "./helpers.js";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
+import sharp from "sharp";
 
 const built = async (site) => {
   const { ok, log } = await site.build();
@@ -151,3 +153,49 @@ for (const [when, [breakSite, message]] of Object.entries(failures)) {
     assert.match(log, message);
   });
 }
+
+test("images are encoded once, then come from the cache", async (t) => {
+  const site = createSite(t, "demo");
+  // A cache of its own, as a site with a package.json has
+  site.edit("vite.config.js", "defineConfig({", 'defineConfig({\n  cacheDir: ".cache",');
+  const image = (color) =>
+    sharp({ create: { width: 64, height: 64, channels: 3, background: color } });
+  site.write("src/assets/images/a.png", await image("red").png().toBuffer());
+  site.write("src/assets/images/b.jpg", await image("blue").jpeg().toBuffer());
+  site.write("src/assets/images/c.svg", "<svg/>");
+  site.write("src/assets/images/broken.png", "not an image");
+
+  const outputs = () => readdirSync(site.path("dist/assets/images")).sort();
+  const cache = () => {
+    const name = readdirSync(site.path(".cache")).find((f) => f.endsWith("-images"));
+    return readdirSync(site.path(`.cache/${name}`)).map((f) => `.cache/${name}/${f}`);
+  };
+  await built(site);
+  const first = outputs();
+  assert.deepEqual(
+    first.map((f) => f.replace(/\.[0-9a-f]{8}\./, ".")),
+    ["a.png", "a.webp", "b.jpg", "b.webp", "broken.png", "c.svg"],
+  );
+  assert.equal(cache().length, 4, "a and b, each with its WebP version");
+  const webp = first.find((f) => /^a.*webp$/.test(f));
+  assert.equal((await sharp(site.path(`dist/assets/images/${webp}`)).metadata()).format, "webp");
+
+  // Marked entries show up in the output: they are used, not encoded again
+  for (const file of cache()) writeFileSync(site.path(file), "from the cache");
+  rmSync(site.path("dist"), { recursive: true });
+  await built(site);
+  assert.deepEqual(outputs(), first);
+  assert.equal(site.read(`dist/assets/images/${webp}`), "from the cache");
+
+  // Entries of a removed image go away
+  site.remove("src/assets/images/a.png");
+  await built(site);
+  assert.equal(cache().length, 2);
+});
+
+test("a page with empty frontmatter builds", async (t) => {
+  const site = createSite(t, "single-locale");
+  site.write("src/pages/empty.md", "---\n\n---\n# Empty\n");
+  await built(site);
+  has(site.read("dist/de/empty.html"), "Empty</h1>");
+});

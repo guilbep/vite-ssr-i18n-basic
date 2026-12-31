@@ -8,9 +8,12 @@ import {
   copyFileSync,
   readdirSync,
   statSync,
+  rmSync,
   unlinkSync,
 } from "fs";
 import { parse } from "path";
+import { availableParallelism } from "os";
+import { contentKey, writeCacheFile } from "./cache.js";
 import { generateHash } from "./locale-utils.js";
 import { listFiles } from "./files.js";
 import { minifyCss, minifyJs } from "./minify-assets.js";
@@ -31,7 +34,7 @@ const WEBP_CONVERTIBLE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".avif"];
 
 /**
  * AssetProcessor - Processes the files under <srcDir>/assets
- * - Incremental: caches image hashes & outputs; skips unchanged work
+ * - Images are encoded in parallel, and kept between builds in Vite's cache
  * - CSS/JS minification and cache-busting hashes in production
  * - Image optimization with WebP generation via sharp (in production)
  * - Copies/optimizes public assets incrementally too
@@ -44,8 +47,7 @@ export class AssetProcessor {
     this.isProduction = false;
     this.assetHashes = {};
     this.manifest = {};
-    this.cacheFile = options.cacheFile || join(this.outputDir, ".asset-cache.json");
-    this.cache = this.#loadCache();
+    this.imageCacheDir = null; // Set by the plugin, in Vite's cache directory
   }
 
   setProduction(isProduction) {
@@ -63,23 +65,6 @@ export class AssetProcessor {
   #assetFiles(folder, extensions) {
     const dir = join(this.srcDir, "assets", folder);
     return listFiles(dir, extensions).map((rel) => join(dir, rel));
-  }
-
-  // ---------- Cache helpers ----------
-  #loadCache() {
-    try {
-      if (existsSync(this.cacheFile)) {
-        return JSON.parse(readFileSync(this.cacheFile, "utf8"));
-      }
-    } catch {}
-    return { images: {} };
-  }
-
-  #saveCache() {
-    try {
-      mkdirSync(dirname(this.cacheFile), { recursive: true });
-      writeFileSync(this.cacheFile, JSON.stringify(this.cache, null, 2));
-    } catch {}
   }
 
   #saveManifest() {
@@ -142,28 +127,6 @@ export class AssetProcessor {
       fs: { main: mainFs, webp: webpFs },
       // Public URLs (templating)
       url: { main: mainPhysical, webp: webpPhysical },
-    };
-  }
-
-  #isImageStale(srcPath, currentHash, outputs) {
-    const cached = this.cache.images[srcPath];
-    if (!cached) return true;
-    if (cached.hash !== currentHash) return true;
-    if (!existsSync(outputs.fs?.main)) return true;
-    if (outputs.fs?.webp && !existsSync(outputs.fs?.webp)) return true;
-    return false;
-  }
-
-  #updateImageCache(srcPath, newHash, outputs) {
-    let mtimeMs = 0;
-    try {
-      mtimeMs = statSync(srcPath).mtimeMs;
-    } catch {}
-    this.cache.images[srcPath] = {
-      hash: newHash,
-      main: outputs.fs?.main,
-      webp: outputs.fs?.webp || null,
-      mtimeMs,
     };
   }
 
@@ -269,79 +232,41 @@ export class AssetProcessor {
   }
 
   // ---------- Images ----------
-  async optimizeImage(inputPath, outputPath) {
-    if (!this.isProduction) {
-      copyFileSync(inputPath, outputPath);
-      return { originalSize: 0, optimizedSize: 0, format: "copied" };
-    }
+  // The files made from an image: the image itself, recompressed, and a WebP
+  // version for the formats that get one. Encoding takes from 0.1 to several
+  // seconds, so the results are kept in imageCacheDir.
+  async optimizeImage(content, ext) {
+    if (ext === ".svg" || ext === ".gif") return { main: content };
 
-    try {
-      const sharp = (await import("sharp")).default;
-      const ext = extname(inputPath).toLowerCase();
-      const originalBuffer = readFileSync(inputPath);
-      const originalSize = originalBuffer.length;
+    const { default: sharp } = await import("sharp");
+    const encoders = {
+      ".png": (image) => image.png({ quality: 85, compressionLevel: 9, effort: 7 }),
+      ".avif": (image) => image.avif({ quality: 75, effort: 6 }),
+      ".webp": (image) => image.webp({ quality: 75, effort: 6, lossless: false }),
+      ".jpg": (image) => image.jpeg({ quality: 85, progressive: true, mozjpeg: true }),
+    };
+    const encode = async (format) => {
+      const encoder = encoders[format] ?? encoders[".jpg"];
+      const key = contentKey(`${encoder}${JSON.stringify(sharp.versions)}${contentKey(content)}`);
+      const cached = this.imageCacheDir && join(this.imageCacheDir, key);
+      this.usedImages.add(key);
+      if (cached && existsSync(cached)) return readFileSync(cached);
+      const encoded = await encoder(sharp(content)).toBuffer();
+      if (cached) writeCacheFile(cached, encoded);
+      return encoded;
+    };
+    const [main, webp] = await Promise.all([
+      encode(ext),
+      WEBP_CONVERTIBLE_EXTENSIONS.includes(ext) ? encode(".webp") : undefined,
+    ]);
+    return { main, webp };
+  }
 
-      let optimizedBuffer;
-      let outputFormat = ext.slice(1);
-
-      if (ext === ".svg") {
-        optimizedBuffer = originalBuffer;
-        outputFormat = "svg (copied)";
-      } else if (WEBP_CONVERTIBLE_EXTENSIONS.includes(ext)) {
-        const webpPath = outputPath.replace(ext, ".webp");
-        optimizedBuffer = await sharp(originalBuffer)
-          .webp({ quality: 75, effort: 6, lossless: false })
-          .toBuffer();
-        writeFileSync(webpPath, optimizedBuffer);
-        outputFormat = "webp";
-
-        let originalOptimized;
-        if (ext === ".png") {
-          originalOptimized = await sharp(originalBuffer)
-            .png({ quality: 85, compressionLevel: 9, effort: 10 })
-            .toBuffer();
-        } else if (ext === ".avif") {
-          originalOptimized = await sharp(originalBuffer)
-            .avif({ quality: 75, effort: 6 })
-            .toBuffer();
-        } else {
-          originalOptimized = await sharp(originalBuffer)
-            .jpeg({ quality: 85, progressive: true, mozjpeg: true })
-            .toBuffer();
-        }
-        writeFileSync(outputPath, originalOptimized);
-
-        return {
-          originalSize,
-          optimizedSize: originalOptimized.length,
-          webpSize: optimizedBuffer.length,
-          format: `${outputFormat} + optimized ${ext.slice(1)}`,
-          webpPath: basename(webpPath),
-        };
-      } else if (ext === ".webp") {
-        optimizedBuffer = await (
-          await import("sharp")
-        )
-          .default(originalBuffer)
-          .webp({ quality: 75, effort: 6, lossless: false })
-          .toBuffer();
-        outputFormat = "webp (optimized)";
-      } else {
-        optimizedBuffer = originalBuffer;
-        outputFormat = "copied";
-      }
-
-      writeFileSync(outputPath, optimizedBuffer);
-
-      return {
-        originalSize,
-        optimizedSize: optimizedBuffer.length,
-        format: outputFormat,
-      };
-    } catch (error) {
-      console.warn(`⚠️  Image optimization failed for ${inputPath}:`, error.message);
-      copyFileSync(inputPath, outputPath);
-      return { originalSize: 0, optimizedSize: 0, format: "error (copied)" };
+  // Forget the cached images this build did not use
+  #pruneImageCache() {
+    if (!this.imageCacheDir || !existsSync(this.imageCacheDir)) return;
+    for (const file of readdirSync(this.imageCacheDir)) {
+      if (!this.usedImages.has(file)) rmSync(join(this.imageCacheDir, file), { force: true });
     }
   }
 
@@ -408,7 +333,6 @@ export class AssetProcessor {
     await this.processMarkdown(assetsDir);
 
     this.#saveManifest();
-    this.#saveCache();
   }
 
   // ---------- CSS ----------
@@ -566,11 +490,13 @@ export class AssetProcessor {
     if (!existsSync(imgDir)) mkdirSync(imgDir, { recursive: true });
 
     const imageFiles = this.#assetFiles("images", OPTIMIZABLE_IMAGE_EXTENSIONS);
+    this.usedImages = new Set();
     if (imageFiles.length === 0) {
       console.log(`  ℹ️  No image files found in assets/images`);
       return;
     }
 
+    const jobs = [];
     for (const imagePath of imageFiles) {
       if (!existsSync(imagePath)) continue;
 
@@ -605,36 +531,38 @@ export class AssetProcessor {
         continue;
       }
 
-      if (!this.#isImageStale(imagePath, hash, outputs)) {
-        console.log(`  ⏭️  ${fileName} → assets/images/${basename(outputs.fs.main)} (cached)`);
-        continue;
-      }
-
-      const result = await this.optimizeImage(imagePath, outputs.fs.main);
-
-      // // ensure webp path captured in cache for jpeg/png
-      // if ([".png", ".jpg", ".jpeg"].includes(ext.toLowerCase())) {
-      //   outputs.webp = outputs.main.replace(ext, ".webp");
-      // }
-
-      // prune old hashed siblings
-      this.#pruneOldHashedFiles(imgDir, name, hash, ext);
-      if (outputs.fs.webp) this.#pruneOldHashedFiles(imgDir, name, hash, ".webp");
-
-      this.#updateImageCache(imagePath, hash, outputs);
-
-      if (result.originalSize > 0) {
-        const savings =
-          result.originalSize !== result.optimizedSize
-            ? ` (-${(((result.originalSize - result.optimizedSize) / result.originalSize) * 100).toFixed(1)}%)`
-            : "";
+      jobs.push(async () => {
+        let files = { main: content };
+        let result = "copied";
+        try {
+          files = await this.optimizeImage(content, ext);
+          if (files.main !== content) {
+            const change = (files.main.length / content.length - 1) * 100;
+            result = `${content.length}B → ${files.main.length}B, ${change.toFixed(1)}%`;
+          }
+        } catch (error) {
+          console.warn(`⚠️  Image optimization failed for ${imagePath}:`, error.message);
+        }
+        // Remove the outputs of earlier versions of the image
+        this.#pruneOldHashedFiles(imgDir, name, hash, ext);
+        writeFileSync(outputs.fs.main, files.main);
+        if (files.webp) {
+          this.#pruneOldHashedFiles(imgDir, name, hash, ".webp");
+          writeFileSync(outputs.fs.webp, files.webp);
+        }
         console.log(
-          `  🖼️  ${fileName} → assets/images/${basename(outputs.fs.main)} [${result.format}] (${result.originalSize}B → ${result.optimizedSize}B${savings})`,
+          `  🖼️  ${fileName} → assets/images/${basename(outputs.fs.main)}${files.webp ? " + webp" : ""} (${result})`,
         );
-      } else {
-        console.log(`  ✓ ${fileName} → assets/images/${basename(outputs.fs.main)}`);
-      }
+      });
     }
+
+    // sharp uses one thread per image: encode as many as there are cores
+    const next = jobs.values();
+    const worker = async () => {
+      for (const job of next) await job();
+    };
+    await Promise.all(Array.from({ length: availableParallelism() }, worker));
+    if (this.isProduction) this.#pruneImageCache();
   }
 
   // ---------- Markdown (no hashing in prod for now) ----------

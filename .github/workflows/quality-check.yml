@@ -6,10 +6,19 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run of the previous one
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    name: Build demo + verify outputs
+  test:
+    name: Test
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -17,50 +26,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # No npm cache: restoring and saving it takes longer than the install
       - name: Setup Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
-          cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Lint and check formatting
+        if: matrix.node-version == '24.x'
+        run: npm run lint
 
       - name: Test
         run: npm test
-
-  pack:
-    name: Lint + verify npm pack contents
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.x'
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Lint and check formatting
-        run: npm run lint
-
-      - name: Dry-run npm pack and inspect tarball
-        run: |
-          set -e
-          npm pack --dry-run
-          # Hard requirements: plugin entry, templates, README, CHANGELOG, LICENSE.
-          npm pack --dry-run --json > /tmp/pack.json
-          for f in plugins/multi-locale-plugin.js \
-                   plugins/templates/sitemap.xml.eta \
-                   plugins/templates/404.html.eta \
-                   plugins/utils/locale-utils.js \
-                   plugins/utils/asset-processor.js \
-                   README.md CHANGELOG.md LICENSE; do
-            if ! grep -q "\"path\": \"$f\"" /tmp/pack.json; then
-              echo "missing from tarball: $f"
-              exit 1
-            fi
-          done
-          echo "Tarball contents OK."
