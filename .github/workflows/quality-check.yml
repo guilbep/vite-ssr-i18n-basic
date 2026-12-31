@@ -128,6 +128,27 @@ jobs:
           home=de; start dev
           expect / '404 '
           stop
+      - name: Relative links resolve from the page's folder, with and without a basePath
+        working-directory: test/fixtures/single-locale
+        run: |
+          set -e
+          check() {
+            for link in "$@"; do
+              grep -qF "$link" $page || { echo "::error::$page has no $link"; cat $page; exit 1; }
+            done
+          }
+          page=dist/de/frontend/setup.html
+          check 'src="/de/frontend/img/branch.svg"' 'href="/de/guide"' 'href="/de/frontend/more"' 'href="/de/frontend/more.html#top"'
+          test -f dist/de/frontend/img/branch.svg
+          cp routes.config.json routes.config.json.bak
+          sed -i 's#"de": "/de"#"de": ""#' routes.config.json
+          npx vite build
+          page=dist/frontend/setup.html
+          check 'src="/frontend/img/branch.svg"' 'href="/guide"' 'href="/frontend/more"' 'href="/frontend/more.html#top"'
+          page=dist/guide.html
+          check 'src="/img/dot.svg"' 'href="/more.html#details"'
+          mv routes.config.json.bak routes.config.json
+          rm -r dist
 
       - name: Single-locale fixture fails the build without a usable routes.config.json
         working-directory: test/fixtures/single-locale
