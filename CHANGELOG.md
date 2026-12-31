@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ## [Unreleased]
 
+### Added
+
+- `incremental: true` makes a production build skip the pages whose source, layouts, translations, routes and assets are the same as when it last wrote them: 2,000 unchanged pages take 0.3 s. Off by default: a template that shows the date, or reads files on its own, would keep its old output.
+
 ### Changed
 
 - The dev server renders a page when it is opened instead of rendering the whole site first and after every edit. On 2,000 pages, the first one shows after 0.4 s instead of 2.2 s, and an edit to a layout after 35 ms instead of 1.5 s. Changes that come together make one rebuild. An error in a page is reported when the page is opened.

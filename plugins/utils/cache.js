@@ -15,23 +15,27 @@ export function writeCacheFile(file, content) {
   renameSync(partial, file);
 }
 
-// Strings by key, in one JSON file. Saving keeps the entries used since
-// loading, so the file does not grow with every edit.
+// Strings by key, in one JSON file, read when first needed
 export class TextCache {
   constructor(file, version) {
     this.file = file;
     this.version = version; // of the code that computes the entries
-    this.saved = new Map();
+    this.saved = null;
     this.used = new Map();
+  }
+
+  #load() {
+    this.saved = new Map();
     try {
-      const { version: savedVersion, entries } = JSON.parse(readFileSync(file, "utf8"));
-      if (savedVersion === version) this.saved = new Map(entries);
+      const { version, entries } = JSON.parse(readFileSync(this.file, "utf8"));
+      if (version === this.version) this.saved = new Map(entries);
     } catch {
       // First build, or an unreadable file: start again
     }
   }
 
   get(content, compute) {
+    if (!this.saved) this.#load();
     const key = contentKey(content);
     let value = this.used.get(key) ?? this.saved.get(key);
     if (typeof value !== "string") value = compute();
@@ -39,9 +43,13 @@ export class TextCache {
     return value;
   }
 
-  save() {
+  // `all`: whether this build went through all of the site. The entries it did
+  // not use are then dropped, so the file does not grow with every edit.
+  save({ all }) {
     const { used, saved } = this;
-    if (used.size === saved.size && [...used.keys()].every((key) => saved.has(key))) return;
-    writeCacheFile(this.file, JSON.stringify({ version: this.version, entries: [...used] }));
+    if (!saved) return;
+    const entries = all ? used : new Map([...saved, ...used]);
+    if (entries.size === saved.size && [...used.keys()].every((key) => saved.has(key))) return;
+    writeCacheFile(this.file, JSON.stringify({ version: this.version, entries: [...entries] }));
   }
 }

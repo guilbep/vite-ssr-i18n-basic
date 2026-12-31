@@ -98,7 +98,7 @@ test("a Markdown source is parsed once until it, or the parser, changes", (t) =>
     };
     renderer.openCache(join(dir, "cache.json"));
     const html = renderer.render(page, { page: {} }, eta);
-    renderer.cache?.save();
+    renderer.cache?.save({ all: true });
     return [parsed, html];
   };
   const first = '<h1 id="a">A</h1>\n';
@@ -113,7 +113,10 @@ test("a Markdown source is parsed once until it, or the parser, changes", (t) =>
   assert.deepEqual(build("---", { extensions }), [1, "<hr class=x>"]);
 
   const file = join(dir, "cache.json");
-  assert.equal(new TextCache(file, "another version").saved.size, 0);
+  const compute = () => "computed";
+  assert.equal(new TextCache(file, "another version").get("# A", compute), "computed");
+  new TextCache(file, "").save({ all: true }); // nothing asked for: left alone
+  assert.deepEqual(build("# A"), [0, first]);
   writeFileSync(file, "{ broken");
   assert.deepEqual(build("# A"), [1, first]);
 });
