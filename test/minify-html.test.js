@@ -49,10 +49,32 @@ for (const tag of ["script", "style", "pre", "textarea", "title", "noscript"]) {
   });
 }
 
-test("takes linear time on malformed input", () => {
-  const start = performance.now();
-  for (const s of ["<!--", "<a ", '<a b="', "<script>", "<", "<!", "</"]) {
-    minifyHtml(s.repeat(200_000));
+test("takes linear time, on malformed input too", () => {
+  const time = (html) => {
+    const start = performance.now();
+    minifyHtml(html);
+    return performance.now() - start;
+  };
+  const inputs = [
+    "<!--",
+    "<a ",
+    '<a b="',
+    "<script>",
+    "<",
+    "<!",
+    "</",
+    "<p> ",
+    "a <!-- b --> ",
+    "<pre>x</pre>\n",
+  ];
+  for (const s of inputs) {
+    const small = time(s.repeat(20_000));
+    const large = time(s.repeat(200_000));
+    // 10 times the input: quadratic would be 100 times as long. The floor
+    // keeps timer noise on very short runs out of it.
+    assert.ok(
+      large < 40 * Math.max(small, 10),
+      `${JSON.stringify(s)}: ${small} ms, then ${large} ms`,
+    );
   }
-  assert.ok(performance.now() - start < 5000);
 });
