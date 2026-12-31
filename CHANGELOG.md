@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- `linkRewrite: "safety-net"` resolves relative `href`/`src` against the page's folder under its locale's `basePath`, instead of `/<locale>/`. Links and images on nested pages, and on sites with an empty or custom `basePath`, no longer break (#24).
+
 ## [3.3.0] – 2026-10-02
 
 ### Added

@@ -202,6 +202,7 @@ export class PageRenderer {
         locale,
         routesConfig,
         this.linkRewrite,
+        pageKey,
       );
 
       // Minify HTML in production

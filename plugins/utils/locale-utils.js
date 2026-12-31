@@ -1,6 +1,6 @@
 import { readFileSync } from "fs";
 import { createHash } from "crypto";
-import { resolve } from "path";
+import { posix, resolve } from "path";
 
 // Locale regex for co-located variants
 export const LOCALE_RE = /\.([a-z]{2})\.eta$/;
@@ -164,61 +164,58 @@ export function generateHash(content) {
   return createHash("md5").update(content).digest("hex").slice(0, 8);
 }
 
-// Rewrite root-relative links to be locale-aware using routes configuration
+// Links the rewriter never touches: any scheme (https:, mailto:, data:, …),
+// protocol-relative, in-page (#…, ?…) and empty ones, and shared assets.
+const UNTOUCHED_LINK_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?|\/assets\/|$)/i;
+
+// Rewrite links to be locale-aware using the routes configuration. A page key
+// (`about`, `/about.html`) becomes that page's route. Any other relative URL
+// resolves against the page's folder (`pageKey` relative to pagesDir) under
+// the locale's basePath, where its images and sibling pages are emitted.
 export function rewriteLinksWithRoutes(
   html,
   locale,
   routesConfig,
   linkRewrite,
+  pageKey = "",
 ) {
   if (linkRewrite === "off") return html;
 
-  // First, try to match page keys in links and convert them to proper routes
+  const basePath = (routesConfig.basePath?.[locale] ?? `/${locale}`).replace(
+    /\/$/,
+    "",
+  );
+  // An empty basePath ("") would match every link, so it never counts here.
+  const prefixes = Object.values(routesConfig.basePath || {}).filter(Boolean);
+  const hasPrefix = (link) =>
+    prefixes.some((p) => link === p || link.startsWith(`${p}/`));
+
+  const pageDir = posix.dirname(pageKey); // "." for a top-level page
+
+  const resolveLink = (link) => {
+    if (link.startsWith("/")) return `${basePath}/${link.replace(/^\/+/, "")}`;
+    const url = new URL(link, `http://localhost${basePath}/${pageDir}/`);
+    return url.pathname + url.search + url.hash;
+  };
+
+  const routeFor = (link) => {
+    const key = link.replace(/^\//, "").replace(/\.html$/, "");
+    // From a nested page, `setup.html` is its sibling before it is a
+    // top-level page.
+    const sibling = link.startsWith("/") ? key : posix.join(pageDir, key);
+    return (
+      getRoutePath(sibling, locale, routesConfig) ||
+      getRoutePath(key, locale, routesConfig)
+    );
+  };
+
   return html
     .replace(/href="([^"]*?)"/g, (match, href) => {
-      // Skip external links, anchors, mailto, tel, and assets
-      if (
-        href.startsWith("http") ||
-        href.startsWith("#") ||
-        href.startsWith("mailto:") ||
-        href.startsWith("tel:") ||
-        href.startsWith("/assets/")
-      ) {
-        return match;
-      }
-
-      // If it's already a properly formatted route path, leave it. An empty
-      // basePath ("") would match every href, so it never counts here.
-      const prefixes = Object.values(routesConfig.basePath || {}).filter(
-        Boolean,
-      );
-      if (prefixes.some((p) => href === p || href.startsWith(`${p}/`))) {
-        return match;
-      }
-
-      // Try to parse as page key (e.g., "about", "contact")
-      const pageKey = href.replace(/^\//, "").replace(/\.html$/, "");
-      const routePath = getRoutePath(pageKey, locale, routesConfig);
-
-      if (routePath) {
-        return `href="${routePath}"`;
-      }
-
-      // Fallback to original behavior for unknown links
-      const cleanHref = href.replace(/^\/+/, "");
-      return `href="/${locale}/${cleanHref}"`;
+      if (UNTOUCHED_LINK_RE.test(href) || hasPrefix(href)) return match;
+      return `href="${routeFor(href) || resolveLink(href)}"`;
     })
     .replace(/src="([^"]*?)"/g, (match, src) => {
-      // Handle src attributes (images, scripts, etc.)
-      if (
-        src.startsWith("http") ||
-        src.startsWith("/assets/") ||
-        src.startsWith("data:")
-      ) {
-        return match;
-      }
-
-      const cleanSrc = src.replace(/^\/+/, "");
-      return `src="/${locale}/${cleanSrc}"`;
+      if (UNTOUCHED_LINK_RE.test(src) || hasPrefix(src)) return match;
+      return `src="${resolveLink(src)}"`;
     });
 }
