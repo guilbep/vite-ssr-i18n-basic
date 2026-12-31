@@ -48,7 +48,7 @@ export class RootRedirectGenerator {
     let rootIndex = this.eta.render("root-redirect.html.eta", {
       locales: this.locales,
       defaultLocale: this.defaultLocale,
-      title: "INPLUGS - Language Selection",
+      title: "Language selection",
       routes: transformedRoutes,
     });
 

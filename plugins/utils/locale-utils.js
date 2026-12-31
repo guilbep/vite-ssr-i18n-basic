@@ -142,14 +142,19 @@ export function getRouteProperty(route, property, locale) {
   return undefined;
 }
 
+// A translation in this locale, else in the default one, else undefined
+export function findTranslation(localeData, locale, defaultLocale, key) {
+  return (
+    getNestedValue(localeData[locale] || {}, key) ??
+    getNestedValue(localeData[defaultLocale] || {}, key)
+  );
+}
+
 // Create real t() function with fallback and params - now supports nested keys
 export function makeTranslator(localeData, locale, defaultLocale) {
-  const L = localeData[locale] || {};
-  const D = localeData[defaultLocale] || {};
-
   return (key, params = {}) => {
     // Support nested keys like "homepage.title"
-    let s = getNestedValue(L, key) ?? getNestedValue(D, key) ?? key;
+    let s = findTranslation(localeData, locale, defaultLocale, key) ?? key;
 
     // Handle parameter interpolation
     for (const [k, v] of Object.entries(params)) {
