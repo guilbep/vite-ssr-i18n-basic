@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.5.0] – 2026-12-31
 
 ### Added
 
@@ -17,6 +17,7 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Fixed
 
+- Edits to CSS and JS did not show in the browser during development: the dev server let it keep them for a year. **Reload once without the cache (Ctrl+Shift+R, or Cmd+Shift+R) after upgrading**, to drop the copies it still has.
 - A page with an empty frontmatter block failed the build.
 - The dev server missed an edit when a file took more than a moment to be written: it read half of it, and Vite's watcher does not report what follows within 50 ms.
 - On Windows, CSS, JS and Markdown assets had wrong entries in the asset manifest, so `asset()` and `inline_asset()` did not find them.
