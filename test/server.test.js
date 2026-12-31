@@ -106,3 +106,62 @@ test("the dev server rebuilds when a source changes", async (t) => {
   await until("a new route", page("start", "Edited"));
   await until("its old path", gone(""));
 });
+
+test("an edit to CSS replaces the stylesheet and keeps the page", async (t) => {
+  const site = createSite(t, "single-locale");
+  site.write("src/assets/css/base.css", "body { margin: 0 }");
+  site.write("src/assets/css/page.css", '@import "./base.css";\nbody { color: red }');
+  site.write("src/assets/css/other.css", "a { color: red }");
+  site.write("src/assets/css/inline.css", "b { color: red }");
+  site.write(
+    "src/pages/inline.eta",
+    "<style><%~ inline_asset('/assets/styles/inline.css') %></style>",
+  );
+  site.edit(
+    "routes.config.json",
+    '"routes": [',
+    '"routes": [{ "key": "inline", "path": "/inline", "title": "Inline" },',
+  );
+  const { url } = await site.serve("dev", "/de/inline");
+
+  // What the browser is told, without a browser
+  const client = await (await fetch(`${url}/@vite/client`)).text();
+  const token = /wsToken = "([^"]*)"/.exec(client)?.[1] ?? "";
+  const socket = new WebSocket(`${url.replace("http", "ws")}/?token=${token}`, "vite-hmr");
+  t.after(() => socket.close());
+  const messages = [];
+  socket.addEventListener("message", ({ data }) => messages.push(JSON.parse(data)));
+  await until("the socket", () => messages.some((m) => m.type === "connected"));
+  const told = async (what, match) => {
+    await until(what, () => messages.some(match));
+    return messages.splice(0);
+  };
+  const isReload = (m) => m.type === "full-reload";
+  const swaps = (path) => (m) =>
+    m.type === "update" && m.updates.some((u) => u.type === "css-update" && u.path === path);
+
+  // The watcher may still be on its first scan: repeat the first edit
+  let n = 0;
+  await until("the watcher", () => {
+    site.write("src/assets/css/other.css", `a { order: ${n++} }`);
+    return messages.some(swaps("/assets/styles/other.css"));
+  });
+  await sleep(200);
+  messages.length = 0;
+
+  site.write("src/assets/css/base.css", "body { margin: 1px }");
+  const imported = await told("an imported file", swaps("/assets/styles/page.css"));
+  assert.ok(!imported.some(isReload), "no reload");
+  assert.ok(!imported.some(swaps("/assets/styles/other.css")), "only what changed");
+  assert.match(await (await fetch(`${url}/assets/styles/page.css`)).text(), /1px/);
+
+  site.write("src/assets/css/inline.css", "b { color: blue }");
+  await told("a reload for inline CSS", isReload);
+  assert.match(await (await fetch(`${url}/de/inline`)).text(), /blue/);
+
+  site.write("src/pages/inline.eta", "<p>no longer inline</p>");
+  await told("the new page", isReload);
+  await fetch(`${url}/de/inline`);
+  site.write("src/assets/css/inline.css", "b { color: green }");
+  await told("a swap once it is not inline", swaps("/assets/styles/inline.css"));
+});
