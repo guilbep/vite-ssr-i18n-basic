@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 import { Eta } from "eta";
-import { getRoutePath, makeTranslator } from "../utils/locale-utils.js";
+import { getRoutePath, findTranslation } from "../utils/locale-utils.js";
 
 const TEMPLATES_DIR = fileURLToPath(new URL("../templates", import.meta.url));
 
@@ -38,7 +38,9 @@ export class WebmanifestGenerator {
 
     for (const locale of this.locales) {
       const meta = this.localesMeta[locale] || {};
-      const translator = makeTranslator(localeData, locale, this.defaultLocale);
+      // Undefined for a missing key, where t() would return the key itself
+      const translation = (key) =>
+        findTranslation(localeData, locale, this.defaultLocale, key);
 
       // Get the home route for this locale as start_url
       const homeRoute =
@@ -46,24 +48,24 @@ export class WebmanifestGenerator {
 
       // Get localized values
       const localizedName =
-        translator("site.name") ||
-        translator("meta.title") ||
+        translation("site.name") ||
+        translation("meta.title") ||
         baseManifest.name ||
-        "INPLUGS";
+        "Website";
       const localizedShortName =
-        translator("site.short_name") ||
-        translator("meta.short_title") ||
+        translation("site.short_name") ||
+        translation("meta.short_title") ||
         baseManifest.short_name ||
-        "INPLUGS";
+        "Website";
       const localizedDescription =
-        translator("site.description") ||
-        translator("meta.description") ||
+        translation("site.description") ||
+        translation("meta.description") ||
         baseManifest.description ||
         "";
 
       // Pull icons, theme/background colour, and display mode from the user's
       // public/site.webmanifest when present so the generated per-locale
-      // manifests don't hardcode INPLUGS-specific values. Fall back to safe
+      // manifests don't hardcode site-specific values. Fall back to safe
       //, generic defaults — including an empty icons array, which is valid
       // per the spec and stops the browser from 404'ing on icons we don't
       // actually ship.

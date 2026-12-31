@@ -28,12 +28,12 @@ export class SitemapGenerator {
     const alternateRoutes = new Map();
     const routes = routesConfig.routes || [];
 
-    // First pass: collect all routes by base route
+    // First pass: collect the locales of each route, by its key
     for (const locale of this.locales) {
       for (const route of routes) {
         const routePath = getRoutePath(route.key, locale, routesConfig);
         if (routePath) {
-          const baseRoute = route.baseRoute || routePath;
+          const baseRoute = route.baseRoute || route.key;
           if (!alternateRoutes.has(baseRoute)) {
             alternateRoutes.set(baseRoute, {});
           }
@@ -54,7 +54,7 @@ export class SitemapGenerator {
             return {
               ...route,
               path: routePath,
-              baseRoute: route.baseRoute || routePath,
+              baseRoute: route.baseRoute || route.key,
             };
           }
           return null;

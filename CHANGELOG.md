@@ -6,21 +6,29 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Changed
 - The dev server rebuilds on Vite's own file watcher (`server.watch` options apply) instead of a second one; the `chokidar` dependency is gone (#29).
-- `minifyHtml` uses a small built-in minifier instead of `html-minifier-terser`, about 6 times faster. It removes comments and collapses whitespace, and no longer touches attributes, inline scripts or inline styles (#34).
+- `minifyHtml` uses a small built-in minifier instead of `html-minifier-terser`, about 45 times faster. It removes comments and collapses whitespace, and no longer touches attributes, inline scripts or inline styles (#34).
+- Pages that were removed, renamed or rerouted since the last build are deleted from the output directory. Only pages the plugin wrote are deleted (#41).
 
 ### Removed
 - Dependencies `html-minifier-terser` and `glob`. The undocumented `cssPattern`, `jsPattern` and `imagePattern` options of `AssetProcessor` (`vite-ssr-i18n-basic/utils/asset-processor`) went with `glob`; the plugin never set them (#34, #35).
 
 ### Fixed
+- **JS assets survive the production build.** The minifier cut everything after `//`, including in `"https://…"`, and joined lines that relied on their line ends. JS now goes through the minifier Vite ships, and CSS strings and `url()` are left alone (#44).
 - The dev and preview servers serve files with the type of their extension, and non-HTML files as bytes: webmanifests and PDFs under `/<locale>/` no longer come back as `text/html`, nor fonts and webp under `/assets/` as `text/plain` (#25, #26).
 - `/` is no longer a 500 for a single locale on a prefixed `basePath`, a query string no longer defeats route matching in dev, and the files of locales such as `pt-BR` are served (#26).
 - `linkRewrite: "safety-net"` resolves relative `href`/`src` against the page's folder under its locale's `basePath`, instead of `/<locale>/`. Links and images on nested pages, and on sites with an empty or custom `basePath`, no longer break (#24).
+- The generated 404 page and webmanifest no longer show key names such as `404.title` for missing translations, and the `INPLUGS` placeholder is gone from the webmanifest and root redirect (#37).
+- Sitemap entries list the page in every locale as `hreflang` alternates, not only in their own (#38).
+- Locales such as `pt-BR` work throughout: `about.pt-BR.eta` is a variant of `about`, `getLocalizedUrl` recognises the locale, and the root redirect matches the browser language to it (#40).
+- `getLocalizedUrl` turns a path into the route of the same page in the other locale (`/en/about` → `/fr/a-propos`), so `hreflang` links on pages with localized paths are no longer dead.
+- The dev server regenerates pages when `routes.config.json` changes (#39).
+- Root-relative links to files in `public/` (`/logo.png`) no longer get the locale prefix (#36).
 
 ### Security
 - `npm audit` reports no advisories, in production or development dependencies (#12, #34, #35).
 
 ### Internal
-- Unit tests with `node:test`, run by `npm test` and CI.
+- `npm test` runs the whole suite locally, on `node:test`: unit tests, builds of the demo and fixture, and the dev and preview servers. It replaces the shell steps in CI (#42).
 - All dependencies updated, including `@lhci/cli` 0.18, `vite` 8.4 and `wait-on` 9 (#12).
 
 ## [3.3.0] – 2026-10-02

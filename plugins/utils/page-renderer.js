@@ -6,6 +6,7 @@ import {
   getPageKey,
   getAllRoutePaths,
   makeTranslator,
+  getLocalizedUrl,
   rewriteLinksWithRoutes,
   loadLocaleData,
   loadMetaData,
@@ -59,7 +60,8 @@ export class PageRenderer {
     return prev !== m;
   }
 
-  // Render one page for a specific locale
+  // Render one page for a specific locale. Returns the path of its file in
+  // the output directory, or undefined when the page has no route.
   async renderOne({
     relTemplate,
     baseRel,
@@ -173,19 +175,13 @@ export class PageRenderer {
           generator: "Multi-locale Static Site Generator v1.0",
         },
         isCurrentLocale: (l) => l === locale,
-        getLocalizedUrl: (pageKeyOrPath, targetLocale = locale) => {
-          // If it's a page key, look up the route
-          const targetRoute = getRoutePath(
+        getLocalizedUrl: (pageKeyOrPath, targetLocale = locale) =>
+          getLocalizedUrl(
             pageKeyOrPath,
             targetLocale,
+            this.locales,
             routesConfig,
-          );
-          if (targetRoute) return targetRoute;
-
-          // Otherwise try to convert existing path
-          const cleanPath = pageKeyOrPath.replace(/^\/([a-z]{2})\//, "");
-          return `/${targetLocale}/${cleanPath.startsWith("/") ? cleanPath.slice(1) : cleanPath}`;
-        },
+          ),
         // Helper function to get route for a specific page key and locale
         getRouteUrl: (pageKey, targetLocale = locale) => {
           return getRoutePath(pageKey, targetLocale, routesConfig) || "#";
@@ -203,6 +199,8 @@ export class PageRenderer {
         routesConfig,
         this.linkRewrite,
         pageKey,
+        (path) =>
+          statSync(join("public", path), { throwIfNoEntry: false })?.isFile(),
       );
 
       // Minify HTML in production
@@ -230,6 +228,7 @@ export class PageRenderer {
       }
       console.error(`  ✗ Error rendering ${routePath}:`, err.message);
     }
+    return filePath;
   }
 
   // Rebuild specific base page for incremental builds

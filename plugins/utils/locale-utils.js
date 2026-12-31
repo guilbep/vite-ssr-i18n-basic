@@ -36,9 +36,29 @@ export function getPageKey(filename) {
 // configured locale; otherwise `about.fr` is a page key of its own.
 export function parsePageFile(rel, locales) {
   const stem = rel.replace(/\.(eta|md)$/, "");
-  const match = stem.match(/\.([a-z]{2})$/);
-  const locale = match && locales.includes(match[1]) ? match[1] : null;
-  return { key: locale ? stem.slice(0, -3) : stem, locale };
+  const locale = locales.find((l) => stem.endsWith(`.${l}`)) ?? null;
+  return { key: locale ? stem.slice(0, -locale.length - 1) : stem, locale };
+}
+
+// URL of a page in another locale, from its key or its path in any locale:
+// `about` or `/en/about` → `/fr/a-propos`. For a path that is not a route,
+// only the locale it starts with is replaced.
+export function getLocalizedUrl(keyOrPath, locale, locales, routesConfig) {
+  const byKey = getRoutePath(keyOrPath, locale, routesConfig);
+  if (byKey) return byKey;
+
+  const bare = (path) => path?.replace(/\/$/, "").replace(/\.html$/, "");
+  for (const { key } of routesConfig.routes || []) {
+    const isThisRoute = locales.some(
+      (l) => bare(getRoutePath(key, l, routesConfig)) === bare(keyOrPath),
+    );
+    const url = isThisRoute && getRoutePath(key, locale, routesConfig);
+    if (url) return url;
+  }
+
+  const from = locales.find((l) => keyOrPath.startsWith(`/${l}/`));
+  const rest = keyOrPath.slice(from ? from.length + 2 : 0).replace(/^\//, "");
+  return `/${locale}/${rest}`;
 }
 
 // Helper function to get all route paths for a page key across all locales
@@ -142,14 +162,19 @@ export function getRouteProperty(route, property, locale) {
   return undefined;
 }
 
+// A translation in this locale, else in the default one, else undefined
+export function findTranslation(localeData, locale, defaultLocale, key) {
+  return (
+    getNestedValue(localeData[locale] || {}, key) ??
+    getNestedValue(localeData[defaultLocale] || {}, key)
+  );
+}
+
 // Create real t() function with fallback and params - now supports nested keys
 export function makeTranslator(localeData, locale, defaultLocale) {
-  const L = localeData[locale] || {};
-  const D = localeData[defaultLocale] || {};
-
   return (key, params = {}) => {
     // Support nested keys like "homepage.title"
-    let s = getNestedValue(L, key) ?? getNestedValue(D, key) ?? key;
+    let s = findTranslation(localeData, locale, defaultLocale, key) ?? key;
 
     // Handle parameter interpolation
     for (const [k, v] of Object.entries(params)) {
@@ -178,6 +203,7 @@ export function rewriteLinksWithRoutes(
   routesConfig,
   linkRewrite,
   pageKey = "",
+  isPublicFile = () => false, // root-relative path of a file copied as is
 ) {
   if (linkRewrite === "off") return html;
 
@@ -187,8 +213,10 @@ export function rewriteLinksWithRoutes(
   );
   // An empty basePath ("") would match every link, so it never counts here.
   const prefixes = Object.values(routesConfig.basePath || {}).filter(Boolean);
-  const hasPrefix = (link) =>
-    prefixes.some((p) => link === p || link.startsWith(`${p}/`));
+  const isFinal = (link) =>
+    UNTOUCHED_LINK_RE.test(link) ||
+    prefixes.some((p) => link === p || link.startsWith(`${p}/`)) ||
+    (link.startsWith("/") && isPublicFile(link.replace(/[?#].*$/, "")));
 
   const pageDir = posix.dirname(pageKey); // "." for a top-level page
 
@@ -211,11 +239,11 @@ export function rewriteLinksWithRoutes(
 
   return html
     .replace(/href="([^"]*?)"/g, (match, href) => {
-      if (UNTOUCHED_LINK_RE.test(href) || hasPrefix(href)) return match;
+      if (isFinal(href)) return match;
       return `href="${routeFor(href) || resolveLink(href)}"`;
     })
     .replace(/src="([^"]*?)"/g, (match, src) => {
-      if (UNTOUCHED_LINK_RE.test(src) || hasPrefix(src)) return match;
+      if (isFinal(src)) return match;
       return `src="${resolveLink(src)}"`;
     });
 }

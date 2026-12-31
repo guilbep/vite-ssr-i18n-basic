@@ -4,17 +4,12 @@ Thank you for your interest in contributing to this project! 🎉
 
 ## 📋 Table of Contents
 
-- [Code of Conduct](#code-of-conduct)
 - [Getting Started](#getting-started)
 - [Development Setup](#development-setup)
 - [Making Changes](#making-changes)
 - [Submitting Changes](#submitting-changes)
 - [Coding Standards](#coding-standards)
 - [Project Structure](#project-structure)
-
-## 📜 Code of Conduct
-
-This project adheres to a [Code of Conduct](CODE_OF_CONDUCT.md). By participating, you are expected to uphold this code.
 
 ## 🚀 Getting Started
 
@@ -184,6 +179,14 @@ export function myFunction() {
 4. **Configuration**: Update `vite.config.js` if needed
 
 ## 🧪 Testing
+
+### Automated tests
+
+```bash
+npm test
+```
+
+Runs the unit tests, then builds and serves the demo and the fixture in `test/fixtures`. CI runs the same command.
 
 ### Manual Testing
 

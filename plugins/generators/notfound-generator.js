@@ -6,7 +6,9 @@ import { Eta } from "eta";
 import {
   getRoutePath,
   loadLocaleData,
+  findTranslation,
   makeTranslator,
+  getLocalizedUrl,
 } from "../utils/locale-utils.js";
 
 const TEMPLATES_DIR = fileURLToPath(new URL("../templates", import.meta.url));
@@ -136,17 +138,13 @@ export class NotFoundGenerator {
         currentPage: "/404.html",
         page: { slug: "404" },
         isCurrentLocale: (l) => l === locale,
-        getLocalizedUrl: (pageKeyOrPath, targetLocale = locale) => {
-          const targetRoute = getRoutePath(
+        getLocalizedUrl: (pageKeyOrPath, targetLocale = locale) =>
+          getLocalizedUrl(
             pageKeyOrPath,
             targetLocale,
+            this.locales,
             routesConfig,
-          );
-          if (targetRoute) return targetRoute;
-
-          const cleanPath = pageKeyOrPath.replace(/^\/([a-z]{2})\//, "");
-          return `/${targetLocale}/${cleanPath.startsWith("/") ? cleanPath.slice(1) : cleanPath}`;
-        },
+          ),
         getRouteUrl: (pageKey, targetLocale = locale) => {
           return getRoutePath(pageKey, targetLocale, routesConfig) || "#";
         },
@@ -164,7 +162,9 @@ export class NotFoundGenerator {
 
   generateBasic404(locale, meta, routesConfig) {
     const localeData = loadLocaleData(this.locales, this.dataDir);
-    const translator = makeTranslator(localeData, locale, this.defaultLocale);
+    // Undefined for a missing key, where t() would return the key itself
+    const translation = (key) =>
+      findTranslation(localeData, locale, this.defaultLocale, key);
 
     // Build alternate URLs for all locales
     const alternateUrls = {};
@@ -181,13 +181,13 @@ export class NotFoundGenerator {
       locale,
       locales: this.locales,
       defaultLocale: this.defaultLocale,
-      title: translator("404.title") || "404 - Page Not Found",
-      heading: translator("404.heading") || "404 - Page Not Found",
+      title: translation("404.title") || "404 - Page Not Found",
+      heading: translation("404.heading") || "404 - Page Not Found",
       description:
-        translator("404.description") ||
+        translation("404.description") ||
         "The page you are looking for could not be found.",
       message:
-        translator("404.message") ||
+        translation("404.message") ||
         "The page you are looking for could not be found.",
       canonicalUrl,
       alternateUrls,
