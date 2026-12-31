@@ -1,7 +1,6 @@
-import { mkdirSync, statSync } from "fs";
-import { writeFile } from "fs/promises";
-import { join, dirname } from "path";
-import { minifyHtml } from "./minify-html.js";
+import { statSync } from "fs";
+import { join } from "path";
+import { JOBS } from "./page-jobs.js";
 import {
   getRoute,
   getRoutePath,
@@ -97,17 +96,9 @@ export class PageRenderer {
     return filePath.endsWith(".html") ? filePath : `${filePath}.html`;
   }
 
-  // Render one page for a specific locale and write it to `file`, from
-  // pageFile(). Returns `file`.
-  async renderOne({
-    relTemplate,
-    pageKey,
-    file: filePath,
-    locale,
-    localeData,
-    routesConfig,
-    metaData,
-  }) {
+  // The HTML of one page for a specific locale
+  render(page) {
+    const { relTemplate, pageKey, locale, localeData, routesConfig, metaData } = page;
     const templateName = "pages/" + relTemplate;
     const routePath = getRoutePath(pageKey, locale, routesConfig);
 
@@ -179,30 +170,39 @@ export class PageRenderer {
         statSync(join("public", path), { throwIfNoEntry: false })?.isFile(),
       );
 
-      // Minify HTML in production
-      if (this.isProduction && this.minifyHtml) {
-        html = minifyHtml(html);
-      }
-
-      const outputFile = join(this.outputDir, filePath);
-      // Everything above is synchronous: callers can render the next page
-      // while this one is being written.
-      try {
-        await writeFile(outputFile, html);
-      } catch (err) {
-        if (err.code !== "ENOENT") throw err;
-        // The first page of its folder
-        mkdirSync(dirname(outputFile), { recursive: true });
-        await writeFile(outputFile, html);
-      }
-      if (!this.isProduction) console.log(`  ✓ ${routePath} → ${filePath}`);
+      return html;
     } catch (err) {
-      // Stops a build; the dev server shows it instead of the page
-      const error = new Error(`Error rendering ${routePath}: ${err.message}`, { cause: err });
-      error.id = join(this.pagesDir, relTemplate); // where Vite's overlay links to
-      error.plugin = "multi-locale";
-      throw error;
+      throw this.pageError(page, err);
     }
-    return filePath;
+  }
+
+  // Render one page for a specific locale and write it
+  async renderOne(page) {
+    await this.write([page], [this.render(page)]);
+    if (!this.isProduction) console.log(`  ✓ ${this.routeOf(page)} → ${page.file}`);
+  }
+
+  // Write rendered pages, by default on this thread
+  async write(pages, htmls, run = (job, input) => JOBS[job](input)) {
+    const errors = await run("write", {
+      pages: pages.map(({ file }, i) => ({ file: join(this.outputDir, file), html: htmls[i] })),
+      minify: this.isProduction && this.minifyHtml,
+    });
+    const failed = errors.findIndex(Boolean);
+    if (failed !== -1) throw this.pageError(pages[failed], new Error(errors[failed]));
+  }
+
+  routeOf({ pageKey, locale, routesConfig }) {
+    return getRoutePath(pageKey, locale, routesConfig);
+  }
+
+  // Stops a build; the dev server shows it instead of the page
+  pageError(page, err) {
+    const error = new Error(`Error rendering ${this.routeOf(page)}: ${err.message}`, {
+      cause: err,
+    });
+    error.id = join(this.pagesDir, page.relTemplate); // where Vite's overlay links to
+    error.plugin = "multi-locale";
+    return error;
   }
 }
