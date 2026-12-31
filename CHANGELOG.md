@@ -28,7 +28,7 @@ All notable changes to this project are documented in this file. Format loosely 
 - `npm audit` reports no advisories, in production or development dependencies (#12, #34, #35).
 
 ### Internal
-- Unit tests with `node:test`, run by `npm test` and CI.
+- `npm test` runs the whole suite locally, on `node:test`: unit tests, builds of the demo and fixture, and the dev and preview servers. It replaces the shell steps in CI (#42).
 - All dependencies updated, including `@lhci/cli` 0.18, `vite` 8.4 and `wait-on` 9 (#12).
 
 ## [3.3.0] – 2026-10-02

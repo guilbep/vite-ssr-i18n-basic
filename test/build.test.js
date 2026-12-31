@@ -1,0 +1,182 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createSite } from "./helpers.js";
+
+const built = async (site) => {
+  const { ok, log } = await site.build();
+  assert.ok(ok, log);
+};
+const has = (html, ...parts) => {
+  for (const part of parts)
+    assert.ok(html.includes(part), `no ${part} in ${html}`);
+};
+
+test("demo", { concurrency: true }, async (t) => {
+  const site = createSite(t, "demo");
+  site.write("public/logo.png", "logo");
+  site.write(
+    "src/pages/links.md",
+    "# Links\n\n![logo](/logo.png)\n\n[about](/about)\n",
+  );
+  site.write(
+    "src/assets/js/app.js",
+    'const u = "https://example.com"\nlet a = 1\n',
+  );
+  await built(site);
+
+  await t.test("emits every page and generated file", () => {
+    for (const file of [
+      "index.html",
+      "sitemap-en.xml",
+      "sitemap-fr.xml",
+      "sitemap-index.xml",
+      "en/index.html",
+      "en/about.html",
+      "en/404.html",
+      "en/site.webmanifest",
+      "fr/index.html",
+      "fr/a-propos.html",
+      "fr/404.html",
+      "fr/site.webmanifest",
+    ]) {
+      assert.ok(site.exists(`dist/${file}`), `dist/${file} is missing`);
+    }
+  });
+
+  await t.test("translates each locale", () => {
+    has(site.read("dist/en/index.html"), "Welcome", '<html lang="en"');
+    has(site.read("dist/fr/index.html"), '<html lang="fr"');
+  });
+
+  await t.test("links a page to its translations", () => {
+    has(site.read("dist/en/about.html"), 'hreflang="fr" href="/fr/a-propos"');
+    has(
+      site.read("dist/sitemap-en.xml"),
+      'hreflang="fr" href="https://example.com/fr/a-propos"',
+    );
+  });
+
+  await t.test("leaves links to public files alone", () => {
+    has(
+      site.read("dist/fr/links.html"),
+      'src="/logo.png"',
+      'href="/fr/a-propos"',
+    );
+  });
+
+  await t.test("never shows a key for a missing translation", () => {
+    has(site.read("dist/en/404.html"), "<title>404 - Page Not Found</title>");
+    const manifest = JSON.parse(site.read("dist/en/site.webmanifest"));
+    assert.equal(manifest.name, "Website");
+  });
+
+  await t.test("ships working JavaScript", () => {
+    const manifest = JSON.parse(site.read("dist/asset-manifest.json"));
+    const js = site.read(`dist${manifest["/assets/js/app.js"]}`);
+    has(js, "https://example.com");
+    assert.doesNotThrow(() => new Function(js));
+  });
+
+  await t.test(
+    "deletes the pages that are gone, and nothing else",
+    async () => {
+      site.write("dist/en/mine.html", "not the plugin's");
+      site.remove("src/pages/links.md");
+      await built(site);
+      assert.ok(!site.exists("dist/en/links.html"));
+      assert.ok(site.exists("dist/en/mine.html"));
+      assert.ok(site.exists("dist/en/about.html"));
+    },
+  );
+});
+
+test("single locale", async (t) => {
+  const site = createSite(t, "single-locale");
+  await built(site);
+
+  await t.test(
+    "has no root redirect and keeps comments without minifyHtml",
+    () => {
+      assert.ok(!site.exists("dist/index.html"));
+      has(site.read("dist/de/index.html"), "kept when minifyHtml is false");
+    },
+  );
+
+  await t.test("renders Markdown with frontmatter, ids, links and Eta", () => {
+    has(
+      site.read("dist/de/guide.html"),
+      "<title>Guide</title>",
+      '<h2 id="getting-started">',
+      "more.html#details",
+      "&lt;%= not.evaluated %&gt;",
+      "<footer>fixture</footer>",
+    );
+    has(site.read("dist/de/more.html"), "<p>Hallo</p>", "<li>second</li>");
+  });
+
+  await t.test("resolves relative links from the page's folder", () => {
+    has(
+      site.read("dist/de/frontend/setup.html"),
+      'src="/de/frontend/img/branch.svg"',
+      'href="/de/guide"',
+      'href="/de/frontend/more"',
+      'href="/de/frontend/more.html#top"',
+    );
+    assert.ok(site.exists("dist/de/frontend/img/branch.svg"));
+    assert.ok(site.exists("dist/de/img/dot.svg"));
+  });
+
+  await t.test("resolves them with an empty basePath too", async () => {
+    site.edit("routes.config.json", '"de": "/de"', '"de": ""');
+    await built(site);
+    has(
+      site.read("dist/frontend/setup.html"),
+      'src="/frontend/img/branch.svg"',
+      'href="/guide"',
+      'href="/frontend/more"',
+      'href="/frontend/more.html#top"',
+    );
+    has(
+      site.read("dist/guide.html"),
+      'src="/img/dot.svg"',
+      'href="/more.html#details"',
+    );
+  });
+});
+
+const failures = {
+  "without routes.config.json": [
+    (site) => site.remove("routes.config.json"),
+    /Cannot load .*routes\.config\.json/,
+  ],
+  "without a basePath for a locale": [
+    (site) =>
+      site.write("routes.config.json", '{ "basePath": {}, "routes": [] }'),
+    /basePath has no entry for locale "de"/,
+  ],
+  "on a page without a route": [
+    (site) => site.write("src/pages/orphan.eta", "<p>orphan</p>"),
+    /No route found for page key "orphan"/,
+  ],
+  "on a template that fails to render": [
+    (site) => site.write("src/pages/broken.eta", "<%= missing.value %>"),
+    /Error rendering \/de\/broken/,
+  ],
+  "on a Markdown page that fails to render": [
+    (site) =>
+      site.write(
+        "src/pages/broken.md",
+        "---\neta: true\n---\n<%= missing.value %>",
+      ),
+    /Error rendering \/de\/broken/,
+  ],
+};
+for (const [when, [breakSite, message]] of Object.entries(failures)) {
+  test(`the build fails ${when}`, async (t) => {
+    const site = createSite(t, "single-locale");
+    breakSite(site);
+    const { ok, log } = await site.build();
+    assert.ok(!ok, "vite build passed");
+    assert.match(log, message);
+  });
+}

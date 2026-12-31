@@ -1,0 +1,98 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { request } from "node:http";
+import { createSite, until } from "./helpers.js";
+
+// Bytes that are not valid UTF-8, so reading them as text would show
+const BYTES = Buffer.from([0xff, 0xd8, 0x00, 0x80, 0xfe]);
+
+// fetch() resolves ".." itself; this sends the path as it is
+const rawGet = (url, path) =>
+  new Promise((resolve, reject) => {
+    const { hostname, port } = new URL(url);
+    request({ hostname, port, path }, (res) => {
+      let body = "";
+      res.on("data", (chunk) => (body += chunk)).on("end", () => resolve(body));
+    })
+      .on("error", reject)
+      .end();
+  });
+
+for (const mode of ["dev", "preview"]) {
+  test(`vite ${mode}`, async (t) => {
+    const site = createSite(t, "demo");
+    if (mode === "preview") assert.ok((await site.build()).ok);
+    const { url } = await site.serve(mode, "/en/");
+    const out = mode === "dev" ? ".tmp" : "dist";
+    site.write(`${out}/en/sample.pdf`, BYTES);
+    site.write(`${out}/assets/sample.woff2`, BYTES);
+
+    const expected = {
+      "/": "text/html",
+      "/en/?q=1": "text/html",
+      "/en/about?q=1": "text/html",
+      "/fr/a-propos.html": "text/html",
+      "/en/site.webmanifest": "application/manifest+json",
+      "/en/sample.pdf": "application/pdf",
+      "/assets/sample.woff2": "font/woff2",
+    };
+    for (const [path, type] of Object.entries(expected)) {
+      await t.test(`serves ${path} as ${type}`, async () => {
+        const res = await fetch(url + path);
+        assert.deepEqual(
+          [res.status, res.headers.get("content-type")],
+          [200, type],
+        );
+        const body = Buffer.from(await res.arrayBuffer());
+        if (/sample/.test(path)) assert.deepEqual(body, BYTES);
+      });
+    }
+
+    await t.test(
+      "serves nothing from outside the output directory",
+      async () => {
+        site.write("secret.txt", "outside-output-file");
+        for (const path of [
+          "/assets/%2e%2e/%2e%2e/secret.txt",
+          "/en/../../secret.txt",
+        ]) {
+          assert.doesNotMatch(await rawGet(url, path), /outside-output-file/);
+        }
+      },
+    );
+  });
+}
+
+test("the dev server rebuilds when a source changes", async (t) => {
+  const site = createSite(t, "single-locale");
+  const { url } = await site.serve("dev", "/de/");
+  const page = (file, text) => () =>
+    site.exists(`.tmp/de/${file}`) &&
+    site.read(`.tmp/de/${file}`).includes(text);
+
+  assert.equal((await fetch(`${url}/`)).status, 404); // no page at /, no 500
+
+  // The watcher may still be on its first scan: repeat the first edit
+  await until("the watcher", () => {
+    site.write("src/pages/index.eta", `<h1>Edited</h1><!-- ${Date.now()} -->`);
+    return page("index.html", "Edited")();
+  });
+
+  site.edit("src/partials/footer.eta", "fixture", "edited partial");
+  await until("a partial", page("guide.html", "edited partial"));
+  site.edit("src/data/de.json", "Hallo", "Servus");
+  await until("locale data", page("more.html", "Servus"));
+  site.write("src/pages/img/dot.svg", "<svg><!-- edited --></svg>");
+  await until("a page image", page("img/dot.svg", "edited"));
+  site.write("src/assets/css/new.css", "body { color: red }");
+  await until("a new stylesheet", () =>
+    site.exists(".tmp/assets/styles/new.css"),
+  );
+  site.write("src/pages/added.md", "# Added");
+  await until("a new page", page("added.html", "Added"));
+  site.remove("src/pages/added.md");
+  await until("a deleted page", () => !site.exists(".tmp/de/added.html"));
+  site.edit("routes.config.json", '"path": "/"', '"path": "/start"');
+  await until("a new route", page("start.html", "Edited"));
+  await until("its old path", () => !site.exists(".tmp/de/index.html"));
+});
