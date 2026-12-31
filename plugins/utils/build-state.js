@@ -26,7 +26,6 @@ export function siteKey({ values, templates, files, paths }) {
       [
         fileURLToPath(new URL("../../package.json", import.meta.url)), // our version
         require.resolve("eta"),
-        require.resolve("marked"),
         ...paths,
       ].map(read),
       templates.map(([dir, extensions]) =>

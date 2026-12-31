@@ -126,7 +126,7 @@ test("a Markdown source is parsed once until it, or the parser, changes", (t) =>
 test("code is highlighted when asked for", () => {
   const html = (options, source) => new MarkdownRenderer(options).parse(source);
   const js = "```js title=x\nconst a = '<b>';\n```";
-  assert.match(html({}, js), /^<pre><code class="language-js">const a = &#39;&lt;b&gt;&#39;;/);
+  assert.match(html({}, js), /^<pre><code class="language-js">const a = '&lt;b&gt;';/);
   assert.equal(
     html({ highlight: true }, js),
     '<pre><code class="hljs language-js"><span class="hljs-keyword">const</span> a = ' +

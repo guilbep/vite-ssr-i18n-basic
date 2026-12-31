@@ -46,7 +46,6 @@ import { listFiles } from "./utils/files.js";
 import { BuildState, siteKey } from "./utils/build-state.js";
 import { contentKey } from "./utils/cache.js";
 import { highlighterVersion } from "./utils/highlight.js";
-import { md4wVersion } from "./utils/md4w.js";
 import { SiteChecks, formatProblems } from "./utils/site-checks.js";
 import {
   parsePageFile,
@@ -495,7 +494,7 @@ export function multiLocalePlugin(options = {}) {
         manifest,
         assetProcessor.getAssetHashes(),
         markdown.highlight === true && highlighterVersion(),
-        markdown.parser === "md4w" && md4wVersion(),
+        pageRenderer.markdown.version,
       ],
       paths: configFiles,
       templates: [[srcDir, [".eta"]]],

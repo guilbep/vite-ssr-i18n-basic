@@ -1,12 +1,12 @@
-// markdown.js — render `.md` pages: frontmatter, optional Eta pass, marked
-// or md4w, then the layout. Pages render straight from source, so the dev watcher
+// markdown.js — render `.md` pages: frontmatter, optional Eta pass, md4w
+// or marked, then the layout. Pages render straight from source, so the dev watcher
 // on pagesDir reloads them like `.eta` pages.
 import { readFileSync } from "fs";
 import { createRequire } from "module";
-import { Marked } from "marked";
 import { contentKey, TextCache } from "./cache.js";
 import { highlightCode, highlighterVersion } from "./highlight.js";
 import { md4wVersion, renderMd4w } from "./md4w.js";
+import { requireFromSite } from "./site-packages.js";
 
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
@@ -53,7 +53,22 @@ export function parseFrontmatter(source) {
   };
 }
 
+// The site installs marked, if it wants its extensions
+function markedVersion() {
+  try {
+    return requireFromSite("marked/package.json").version;
+  } catch (err) {
+    throw new Error(
+      'markdown.extensions and parser: "marked" need a package: npm install -D marked',
+      {
+        cause: err,
+      },
+    );
+  }
+}
+
 function createMarked({ headingId, highlight, link }, extensions) {
+  const { Marked } = requireFromSite("marked");
   const marked = new Marked({ gfm: true });
   // Built-ins first: extensions registered after them take precedence.
   marked.use({
@@ -103,7 +118,7 @@ export class MarkdownRenderer {
     this.highlight = options.highlight ?? false;
     const highlight = this.highlight === true ? highlightCode : this.highlight;
     const extensions = options.extensions || [];
-    this.parser = options.parser ?? "marked";
+    this.parser = options.parser ?? (extensions.length > 0 ? "marked" : "md4w");
 
     // What both parsers do our way
     const hooks = {
@@ -133,9 +148,10 @@ export class MarkdownRenderer {
       if (extensions.length > 0) {
         throw new Error('markdown.extensions are for marked: they do not work with parser: "md4w"');
       }
-      md4wVersion(); // or a clear error, now
+      this.version = `md4w ${md4wVersion()}`;
       this.toHtml = (source) => renderMd4w(source, hooks);
     } else if (this.parser === "marked") {
+      this.version = `marked ${markedVersion()}`; // or a clear error
       const marked = createMarked(hooks, extensions);
       this.toHtml = (source) => marked.parse(source);
     } else {
@@ -150,9 +166,7 @@ export class MarkdownRenderer {
     if (!this.cacheable) return;
     const own = ["./markdown.js", "./md4w.js"].map((name) => new URL(name, import.meta.url));
     const code = own.map((url) => readFileSync(url, "utf8"));
-    code.push(
-      this.parser === "md4w" ? md4wVersion() : readFileSync(require.resolve("marked"), "utf8"),
-    );
+    code.push(this.version);
     if (this.highlight) code.push(highlighterVersion());
     this.cache = new TextCache(file, contentKey(code.join("")));
   }
