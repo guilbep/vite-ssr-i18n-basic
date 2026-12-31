@@ -1,6 +1,6 @@
 {
   "name": "vite-ssr-i18n-basic",
-  "version": "3.4.0",
+  "version": "3.7.0",
   "type": "module",
   "description": "A modern, fast, and SEO-friendly multi-locale static site generator powered by Vite and Eta",
   "main": "./plugins/multi-locale-plugin.js",
@@ -10,7 +10,11 @@
     "./utils/*": "./plugins/utils/*.js",
     "./templates/*": "./plugins/templates/*"
   },
+  "bin": {
+    "vite-ssr-i18n-basic": "create/index.js"
+  },
   "files": [
+    "create",
     "plugins",
     "CHANGELOG.md"
   ],
@@ -30,7 +34,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/guilbep/vite-ssr-i18n-basic.git"
+    "url": "git+https://github.com/guilbep/vite-ssr-i18n-basic.git"
   },
   "bugs": {
     "url": "https://github.com/guilbep/vite-ssr-i18n-basic/issues"
@@ -44,8 +48,8 @@
     "preview": "vite preview",
     "serve": "vite preview --outDir dist",
     "bench": "node bench/build.js",
-    "format": "oxfmt plugins test bench vite.config.js",
-    "lint": "oxlint --deny-warnings plugins test bench vite.config.js && oxfmt --check plugins test bench vite.config.js",
+    "format": "oxfmt plugins create test bench vite.config.js",
+    "lint": "oxlint --deny-warnings plugins create test bench vite.config.js && oxfmt --check plugins create test bench vite.config.js",
     "lighthouse": "npm run build && npx --yes @lhci/cli@0.18.0 autorun",
     "lighthouse:collect": "npm run build && npx --yes @lhci/cli@0.18.0 collect",
     "lighthouse:upload": "npx --yes @lhci/cli@0.18.0 upload",
@@ -56,23 +60,33 @@
     "node": ">=22.12"
   },
   "peerDependencies": {
-    "vite": ">=5.0.0",
-    "sharp": ">=0.33"
+    "highlight.js": "^11.0.0",
+    "marked": "^18.0.0",
+    "sharp": ">=0.33",
+    "vite": ">=5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "highlight.js": {
+      "optional": true
+    },
+    "marked": {
+      "optional": true
+    },
+    "sharp": {
+      "optional": true
+    }
   },
   "dependencies": {
     "eta": "^4.6.1",
-    "marked": "^18.4.4",
+    "md4w": "0.2.7",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "highlight.js": "^11.13.0",
+    "marked": "^18.4.4",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
     "sharp": "^0.35.5",
     "vite": "^8.4.5"
-  },
-  "peerDependenciesMeta": {
-    "sharp": {
-      "optional": true
-    }
   }
 }

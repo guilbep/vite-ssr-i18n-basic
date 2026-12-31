@@ -16,7 +16,10 @@ const has = (html, ...parts) => {
 test("demo", { concurrency: true }, async (t) => {
   const site = createSite(t, "demo");
   site.write("public/logo.png", "logo");
-  site.write("src/pages/links.md", "# Links\n\n![logo](/logo.png)\n\n[about](/about)\n");
+  site.write(
+    "src/pages/links.md",
+    "# Links\n\n![logo](/logo.png)\n\n[about](/about) [team](about.md?a=1#team)\n",
+  );
   site.write("src/assets/js/app.js", 'const u = "https://example.com"\nlet a = 1\n');
   await built(site);
 
@@ -45,8 +48,19 @@ test("demo", { concurrency: true }, async (t) => {
   });
 
   await t.test("links a page to its translations", () => {
-    has(site.read("dist/en/about.html"), 'hreflang="fr" href="/fr/a-propos"');
+    has(
+      site.read("dist/en/about.html"),
+      'hreflang="fr" href="https://example.com/fr/a-propos"',
+      'href="/fr/a-propos"',
+    );
     has(site.read("dist/sitemap-en.xml"), 'hreflang="fr" href="https://example.com/fr/a-propos"');
+  });
+
+  await t.test("finds a page by its key written as a link", () => {
+    has(site.read("dist/fr/links.html"), 'href="/fr/a-propos?a=1#team"');
+    has(site.read("dist/en/about.html"), 'href="/fr/a-propos"');
+    has(site.read("dist/fr/index.html"), 'href="/fr/a-propos"');
+    assert.ok(!site.read("dist/fr/a-propos.html").includes("/fr/about"));
   });
 
   await t.test("leaves links to public files alone", () => {
@@ -55,6 +69,11 @@ test("demo", { concurrency: true }, async (t) => {
 
   await t.test("never shows a key for a missing translation", () => {
     has(site.read("dist/en/404.html"), "<title>404 - Page Not Found</title>");
+    assert.doesNotMatch(
+      site.read("dist/en/404.html"),
+      /stylesheet/,
+      "links to files we do not have",
+    );
     const manifest = JSON.parse(site.read("dist/en/site.webmanifest"));
     assert.equal(manifest.name, "Website");
   });
@@ -90,7 +109,7 @@ test("single locale", async (t) => {
       site.read("dist/de/guide.html"),
       "<title>Guide</title>",
       '<h2 id="getting-started">',
-      "more.html#details",
+      "/more#details",
       "&lt;%= not.evaluated %&gt;",
       "<footer>fixture</footer>",
     );
@@ -103,7 +122,7 @@ test("single locale", async (t) => {
       'src="/de/frontend/img/branch.svg"',
       'href="/de/guide"',
       'href="/de/frontend/more"',
-      'href="/de/frontend/more.html#top"',
+      'href="/de/frontend/more#top"',
     );
     assert.ok(site.exists("dist/de/frontend/img/branch.svg"));
     assert.ok(site.exists("dist/de/img/dot.svg"));
@@ -117,9 +136,9 @@ test("single locale", async (t) => {
       'src="/frontend/img/branch.svg"',
       'href="/guide"',
       'href="/frontend/more"',
-      'href="/frontend/more.html#top"',
+      'href="/frontend/more#top"',
     );
-    has(site.read("dist/guide.html"), 'src="/img/dot.svg"', 'href="/more.html#details"');
+    has(site.read("dist/guide.html"), 'src="/img/dot.svg"', 'href="/more#details"');
   });
 });
 
@@ -131,6 +150,10 @@ const failures = {
   "without a basePath for a locale": [
     (site) => site.write("routes.config.json", '{ "basePath": {}, "routes": [] }'),
     /basePath has no entry for locale "de"/,
+  ],
+  "on translations that are not valid JSON": [
+    (site) => site.write("src/data/de.json", '{ "greeting": '),
+    /de\.json is not valid JSON/,
   ],
   "on a page without a route": [
     (site) => site.write("src/pages/orphan.eta", "<p>orphan</p>"),
@@ -203,7 +226,7 @@ test("an incremental build renders what changed, and nothing else", async (t) =>
   site.edit(
     "vite.config.js",
     "createMultiLocalePlugin({",
-    "createMultiLocalePlugin({\n incremental: true,",
+    "createMultiLocalePlugin({\n incremental: true,\n checks: false,",
   );
   site.write("src/pages/one.md", "# One\n\n[logo](/logo.png)\n");
   site.write("src/pages/two.md", "# Two\n");
@@ -271,4 +294,122 @@ test("a page with empty frontmatter builds", async (t) => {
   site.write("src/pages/empty.md", "---\n\n---\n# Empty\n");
   await built(site);
   has(site.read("dist/de/empty.html"), "Empty</h1>");
+});
+
+test("a large site is built on several cores, with the same result", async (t) => {
+  // Over the 1.5 MB of Markdown from which workers are used
+  const text = (i) => `Text **${i}**, [link](other.md#a) and \`code\`.\n\n`.repeat(500);
+  const sources = Array.from({ length: 80 }, (_, i) => [
+    `page-${i}`,
+    `---\ntitle: Page ${i}\n---\n# Page ${i}\n\n## Same\n\n## Same\n\n${text(i)}`,
+  ]);
+  const large = createSite(t, "demo");
+  for (const [name, source] of sources) large.write(`src/pages/${name}.md`, source);
+  const small = createSite(t, "demo");
+  for (const [name, source] of sources.slice(0, 3)) small.write(`src/pages/${name}.md`, source);
+  await Promise.all([built(large), built(small)]);
+
+  for (const [name] of sources) assert.ok(large.exists(`dist/en/${name}.html`), name);
+  for (const [name] of sources.slice(0, 3)) {
+    for (const locale of ["en", "fr"]) {
+      const file = `dist/${locale}/${name}.html`;
+      assert.equal(large.read(file), small.read(file));
+    }
+  }
+  has(large.read("dist/en/page-79.html"), 'id="same-1"', "<strong>79</strong>");
+
+  await t.test("again, from the cache", async () => {
+    const before = large.read("dist/fr/page-40.html");
+    large.remove("dist/fr/page-40.html");
+    await built(large);
+    assert.equal(large.read("dist/fr/page-40.html"), before);
+  });
+
+  await t.test("names the page that fails", async () => {
+    large.write("src/pages/page-50.md", "---\nlayout: /layouts/missing\n---\n# Broken\n");
+    const { ok, log } = await large.build();
+    assert.ok(!ok);
+    assert.match(log, /Error rendering \/en\/page-50/);
+  });
+
+  await t.test("names the page that cannot be written", async () => {
+    large.write("src/pages/page-50.md", "# Fine\n");
+    large.remove("dist/en/page-60.html");
+    large.write("dist/en/page-60.html/in-the-way", "a folder");
+    const { ok, log } = await large.build();
+    assert.ok(!ok);
+    assert.match(log, /Error rendering \/en\/page-60/);
+  });
+});
+
+test("a build finds missing translations and broken links", async (t) => {
+  const site = createSite(t, "demo");
+  await t.test("none in the demo", async () => {
+    const { ok, log } = await site.build();
+    assert.ok(ok, log);
+    assert.doesNotMatch(log, /problems? found/);
+  });
+
+  site.write("public/my file.pdf", "pdf");
+  site.edit("vite.config.js", "emit404s: true,", "emit404s: true,\n      incremental: true,");
+  site.edit("vite.config.js", "defineConfig({", 'defineConfig({\n  cacheDir: ".cache",');
+  site.edit("src/data/fr.json", '"subtitle"', '"soustitre"');
+  site.write(
+    "src/pages/links.md",
+    `---\neta: true\n---\n<%= t("no.such") %> [ok](about.md) [ok](/about) [ok](/en/) [ok](#x)
+[ok](https://example.org/gone) [ok](</my file.pdf>) [ok](about.md?a=1#b)
+[page](gone.md#part) ![image](gone.png) [file](/gone.pdf)`,
+  );
+  const expected = [
+    /fr\.json has no "homepage\.subtitle": index\.eta shows the "en" text/,
+    /en\.json has no "no\.such": links\.md shows the key/,
+    /fr\.json has no "no\.such": links\.md shows the key/,
+    /\/en\/gone\.html \(written "gone\.html#part"\) does not exist: linked from links\.md/,
+    /\/fr\/gone\.png/,
+    /\/en\/gone\.pdf/,
+    /9 problems found/,
+  ];
+  // An incremental build that renders nothing new still lists them
+  for (const run of ["first", "second"]) {
+    await t.test(`listed by the ${run} build`, async () => {
+      const { ok, log } = await site.build();
+      assert.ok(ok, log);
+      for (const problem of expected) assert.match(log, problem);
+    });
+  }
+
+  await t.test('fails the build with checks: "error"', async () => {
+    site.edit("vite.config.js", "emit404s: true,", 'emit404s: true,\n      checks: "error",');
+    const { ok, log } = await site.build();
+    assert.ok(!ok);
+    for (const problem of expected) assert.match(log, problem);
+  });
+});
+
+test("images that share a name do not delete each other", async (t) => {
+  const site = createSite(t, "demo");
+  const image = (color) =>
+    sharp({ create: { width: 32, height: 32, channels: 3, background: color } });
+  site.write("src/assets/images/photo.jpg", await image("red").jpeg().toBuffer());
+  site.write("src/assets/images/photo.webp", await image("blue").webp().toBuffer());
+  site.write("src/assets/images/photo.png", await image("green").png().toBuffer());
+  site.write("src/assets/images/photo.big.png", await image("white").png().toBuffer());
+  for (const color of ["red", "yellow"]) {
+    site.write("src/assets/images/photo.jpg", await image(color).jpeg().toBuffer());
+    await built(site);
+    const manifest = JSON.parse(site.read("dist/asset-manifest.json"));
+    const images = Object.values(manifest).filter((path) => path.includes("photo"));
+    assert.equal(images.length, 5, "a jpg, a webp, a png, and photo.big as png and webp");
+    for (const path of images) assert.ok(site.exists(`dist${path}`), `${path} is missing`);
+    // Of the earlier build, nothing is left
+    assert.equal(
+      readdirSync(site.path("dist/assets/images")).filter((file) => file.startsWith("photo"))
+        .length,
+      5,
+    );
+    // Given a path, sharp would keep the file open, and Windows then refuses the next build
+    const webp = readFileSync(site.path(`dist${manifest["/assets/images/photo.webp"]}`));
+    const own = await sharp(webp).stats();
+    assert.equal(own.dominant.b > own.dominant.r, true, "the .webp made by hand");
+  }
 });

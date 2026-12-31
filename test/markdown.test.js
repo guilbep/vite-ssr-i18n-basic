@@ -52,6 +52,8 @@ test("plain frontmatter reads the same as with a YAML parser", () => {
     "? a",
     "é",
     "a é",
+    "Page française 3",
+    "l’été",
     "",
     "a\\b",
     "a\tb",
@@ -119,4 +121,47 @@ test("a Markdown source is parsed once until it, or the parser, changes", (t) =>
   assert.deepEqual(build("# A"), [0, first]);
   writeFileSync(file, "{ broken");
   assert.deepEqual(build("# A"), [1, first]);
+});
+
+test("code is highlighted when asked for", () => {
+  const html = (options, source) => new MarkdownRenderer(options).parse(source);
+  const js = "```js title=x\nconst a = '<b>';\n```";
+  assert.match(html({}, js), /^<pre><code class="language-js">const a = '&lt;b&gt;';/);
+  assert.equal(
+    html({ highlight: true }, js),
+    '<pre><code class="hljs language-js"><span class="hljs-keyword">const</span> a = ' +
+      '<span class="hljs-string">&#x27;&lt;b&gt;&#x27;</span>;\n</code></pre>\n',
+  );
+  // One that is not among the common languages, then none and an unknown one
+  assert.match(html({ highlight: true }, "```elixir\ndef a, do: 1\n```"), /hljs-keyword/);
+  for (const source of ["```\na < b\n```", "    a < b", "```nope\na < b\n```"]) {
+    assert.equal(html({ highlight: true }, source), html({}, source));
+  }
+
+  const highlight = (code, language) =>
+    ({ a: `<i>${code}</i>`, b: `<pre class="mine">${code}</pre>` })[language];
+  assert.equal(
+    html({ highlight }, "```a\nx\n```"),
+    '<pre><code class="hljs language-a"><i>x</i>\n</code></pre>\n',
+  );
+  assert.equal(html({ highlight }, "```b\nx\n```"), '<pre class="mine">x</pre>\n');
+  assert.equal(html({ highlight }, "```c\nx\n```"), html({}, "```c\nx\n```"));
+});
+
+test("heading ids are unique, also when a page has thousands alike", () => {
+  const ids = (source) =>
+    [...new MarkdownRenderer().parse(source).matchAll(/ id="([^"]*)"/g)].map((match) => match[1]);
+  assert.deepEqual(ids("# a\n# a-1\n# a\n# a\n# a-1\n# a-1-1\n# !\n# ?"), [
+    "a",
+    "a-1",
+    "a-2",
+    "a-3",
+    "a-1-1",
+    "a-1-1-1",
+    "section",
+    "section-1",
+  ]);
+  const start = performance.now();
+  assert.equal(new Set(ids("# x\n".repeat(20_000))).size, 20_000);
+  assert.ok(performance.now() - start < 5_000, "took too long"); // was over 10 s
 });

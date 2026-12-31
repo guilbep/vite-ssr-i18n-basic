@@ -9,19 +9,13 @@
         <% for (const [altLocale, altUrl] of Object.entries(alternateUrls)) { %>
             <link rel="alternate" hreflang="<%= altLocale %>" href="<%= altUrl %>">
         <% } %>
-        <% if (assetHashes) { %>
-            <link rel="stylesheet" href="/assets/styles/00-reset<%= assetHashes.css || '' %>.css">
-            <link rel="stylesheet" href="/assets/styles/01-tokens<%= assetHashes.css || '' %>.css">
-            <link rel="stylesheet" href="/assets/styles/02-layout<%= assetHashes.css || '' %>.css">
-            <link rel="stylesheet" href="/assets/styles/03-utilities<%= assetHashes.css || '' %>.css">
-            <link rel="stylesheet" href="/assets/styles/04-components<%= assetHashes.css || '' %>.css">
-        <% } else { %>
-            <link rel="stylesheet" href="/assets/styles/00-reset.css">
-            <link rel="stylesheet" href="/assets/styles/01-tokens.css">
-            <link rel="stylesheet" href="/assets/styles/02-layout.css">
-            <link rel="stylesheet" href="/assets/styles/03-utilities.css">
-            <link rel="stylesheet" href="/assets/styles/04-components.css">
-        <% } %>
+        <style>
+            :root { color-scheme: light dark }
+            body { max-width: 40rem; margin: 15vh auto; padding: 0 1rem; font: 1.125rem/1.6 system-ui, sans-serif }
+            ul { padding: 0; list-style: none }
+            li { display: inline-block }
+            li a { display: block; padding: 0.5rem 1rem 0.5rem 0 }
+        </style>
         <script>
     const supportedLocales = <%~ JSON.stringify(locales) %>;
     const defaultLocale = '<%= defaultLocale %>';

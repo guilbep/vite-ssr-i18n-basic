@@ -27,11 +27,16 @@ import {
   rmSync,
   copyFileSync,
 } from "fs";
+import { availableParallelism } from "os";
+import { setImmediate } from "timers/promises";
+import { fileURLToPath } from "url";
 import { Eta } from "eta";
 
 // Import refactored modules
 import { AssetProcessor, OPTIMIZABLE_IMAGE_EXTENSIONS } from "./utils/asset-processor.js";
+import { JOBS } from "./utils/page-jobs.js";
 import { PageRenderer } from "./utils/page-renderer.js";
+import { WorkerPool } from "./utils/worker-pool.js";
 import { SitemapGenerator } from "./generators/sitemap-generator.js";
 import { NotFoundGenerator } from "./generators/notfound-generator.js";
 import { WebmanifestGenerator } from "./generators/webmanifest-generator.js";
@@ -40,6 +45,8 @@ import { MarkdownRenderer } from "./utils/markdown.js";
 import { listFiles } from "./utils/files.js";
 import { BuildState, siteKey } from "./utils/build-state.js";
 import { contentKey } from "./utils/cache.js";
+import { highlighterVersion } from "./utils/highlight.js";
+import { SiteChecks, formatProblems } from "./utils/site-checks.js";
 import {
   parsePageFile,
   loadRoutesConfig,
@@ -49,8 +56,19 @@ import {
   generateHash,
 } from "./utils/locale-utils.js";
 
-// Pages written at the same time
-const WRITE_BATCH = 64;
+// Characters of Markdown from which starting workers pays off
+const PARALLEL_SIZE = 1_500_000;
+const BATCH = 32; // pages a worker gets at once
+
+const EMPTY_ENTRY = "virtual:multi-locale";
+const CLIENT_URL = "/@multi-locale/client";
+
+// The watcher's events that make a rebuild
+const EVENT_LABELS = {
+  change: "📝 File changed",
+  add: "➕ File added",
+  unlink: "🗑️  File deleted",
+};
 
 export function multiLocalePlugin(options = {}) {
   const {
@@ -74,8 +92,9 @@ export function multiLocalePlugin(options = {}) {
     // more than one locale; with one, it would overwrite a page routed to /.
     emitRootRedirect = locales.length > 1,
     minifyHtml = true,
+    checks = "warn", // Missing translations and broken links: "warn", "error" or false
     incremental = false, // Production builds skip the pages that did not change
-    markdown = {}, // { layout, eta, extensions } for .md pages
+    markdown = {}, // { layout, eta, highlight, parser, extensions } for .md pages
   } = options;
 
   // Checked when a build or dev server starts, not when vite.config.js
@@ -96,6 +115,10 @@ export function multiLocalePlugin(options = {}) {
     throw new Error("locales must be a non-empty array");
   }
 
+  if (![false, "warn", "error"].includes(checks)) {
+    throw new Error('checks must be "warn", "error" or false');
+  }
+
   if (!locales.includes(defaultLocale)) {
     throw new Error(`defaultLocale "${defaultLocale}" must be included in locales array`);
   }
@@ -107,6 +130,9 @@ export function multiLocalePlugin(options = {}) {
   let currentRoutes = null; // Routes of the last generatePages()
   let configFiles = []; // vite.config.js and what it imports
   let cacheDir = null; // Vite's cacheDir, set in configResolved
+  let buildState = null; // BuildState of the last incremental build
+  let built = false; // Whether this build wrote its files
+  const siteChecks = checks ? new SiteChecks() : null;
 
   // Initialize component modules with correct output directory
   const assetProcessor = new AssetProcessor({
@@ -200,6 +226,7 @@ export function multiLocalePlugin(options = {}) {
   // (manifest, currentOutputDir) close over it here; helpers that need
   // per-render state (t) are added on top of these in page-renderer.
   const manifest = assetProcessor.getManifest();
+  const inlined = new Set(); // Assets that inline_asset() put in a page
 
   const MIME_TYPES = {
     ".webp": "image/webp",
@@ -237,6 +264,7 @@ export function multiLocalePlugin(options = {}) {
     inline_asset: (logicalPath) => {
       const physical = manifest[logicalPath] || logicalPath;
       const fsPath = join(currentOutputDir, physical.replace(/^\//, ""));
+      inlined.add(physical);
       try {
         return readFileSync(fsPath, "utf8");
       } catch (err) {
@@ -268,6 +296,8 @@ export function multiLocalePlugin(options = {}) {
         return "";
       }
     },
+
+    siteUrl,
 
     // Eleventy-style URL helpers — now plain functions instead of filters,
     // called as `<%= url('foo') %>`, `<%= absoluteUrl(currentPage, base) %>`.
@@ -392,12 +422,64 @@ export function multiLocalePlugin(options = {}) {
     writeFileSync(listFile, JSON.stringify(emitted));
   }
 
-  // A page is rendered as soon as renderOne is called; what is awaited, a batch
-  // at a time, is the writing of the files.
+  // On a large site, the other cores parse the Markdown, then minify and write
+  // the pages. What is left, the templates, can use anything of the site, so it
+  // is done here.
   async function renderPages(pages) {
-    for (let i = 0; i < pages.length; i += WRITE_BATCH) {
-      const batch = pages.slice(i, i + WRITE_BATCH);
-      await Promise.all(batch.map((page) => pageRenderer.renderOne(page)));
+    const { markdown } = pageRenderer;
+    const sources = (batch) =>
+      batch.map((page) => join(pagesDir, page.relTemplate)).filter((file) => file.endsWith(".md"));
+    const large = markdown.readAhead(sources(pages)) >= PARALLEL_SIZE;
+    if (!large || availableParallelism() < 2) {
+      for (const page of pages) await pageRenderer.renderOne(page);
+      return;
+    }
+
+    const pool = new WorkerPool();
+    try {
+      const run = (job, input) => pool.run(job, input);
+      const ready = []; // batches of which the Markdown is parsed
+      const parsing = new Set();
+      for (let i = 0; i < pages.length; i += BATCH) {
+        const batch = pages.slice(i, i + BATCH);
+        const todo = markdown.unparsed(sources(batch));
+        if (todo.length === 0) {
+          ready.push(batch);
+          continue;
+        }
+        const parsed = run("parse", {
+          sources: todo.map((page) => page.body),
+          highlight: markdown.highlight,
+          parser: markdown.parser,
+        }).then((contents) => {
+          contents?.forEach((content, n) => markdown.cache.set(todo[n].key, content));
+          parsing.delete(parsed);
+          ready.push(batch);
+        });
+        parsed.catch(() => {}); // seen below, by the race
+        parsing.add(parsed);
+      }
+      const written = [];
+      while (ready.length > 0 || parsing.size > 0) {
+        await setImmediate(); // lets in what the workers have sent
+        if (pool.error) throw pool.error;
+        // Nothing to render yet: parse some here, which rendering does
+        if (ready.length === 0) pool.take("parse")?.resolve();
+        if (ready.length === 0) await Promise.race(parsing);
+        const batch = ready.shift();
+        if (!batch) continue;
+        const htmls = batch.map((page) => pageRenderer.render(page));
+        const done = pageRenderer.write(batch, htmls, run);
+        done.catch(() => {}); // seen below
+        written.push(done);
+      }
+      // Help with what the workers have not started
+      for (let job; (job = pool.take("write")); await setImmediate()) {
+        job.resolve(JOBS.write(job.input));
+      }
+      await Promise.all(written);
+    } finally {
+      await pool.close();
     }
   }
 
@@ -405,7 +487,15 @@ export function multiLocalePlugin(options = {}) {
   async function renderChangedPages(pages) {
     const { localeData, routesConfig, metaData } = pages[0] ?? {};
     const site = siteKey({
-      values: [localeData, routesConfig, metaData, manifest, assetProcessor.getAssetHashes()],
+      values: [
+        localeData,
+        routesConfig,
+        metaData,
+        manifest,
+        assetProcessor.getAssetHashes(),
+        markdown.highlight === true && highlighterVersion(),
+        pageRenderer.markdown.version,
+      ],
       paths: configFiles,
       templates: [[srcDir, [".eta"]]],
       // Files a template may inline, or whose existence matters to links
@@ -430,24 +520,41 @@ export function multiLocalePlugin(options = {}) {
     pageRenderer.markdown.cache?.save({ all: changed.length === pages.length });
     for (const page of changed) state.wrote(page.file, output(page), sourceKey(page));
     state.save();
+    buildState = state;
     return changed.length;
   }
 
   // The dev server renders a page when it is asked for: starting, or editing a
   // layout, then takes as long on a large site as on a small one.
   let outdatedPages = new Map();
-  function refreshPage(file) {
-    return enqueue(async () => {
+  async function refreshPage(file) {
+    let error;
+    await enqueue(async () => {
+      if (rebuildError) throw (error = rebuildError);
       const page = outdatedPages.get(file);
       if (!page) return;
+      // Still outdated when this fails: the next request tries again
+      await pageRenderer.renderOne(page).catch((err) => {
+        throw (error = err);
+      });
       outdatedPages.delete(file);
-      await pageRenderer.renderOne(page);
-    });
+    }, false);
+    if (error) {
+      showsError = true;
+      throw error; // Vite answers with its error overlay
+    }
   }
+
+  // What stopped the last rebuild: a routes or data file that is not valid
+  let rebuildError = null;
+  // Whether a browser may be on Vite's error page, which only knows how to
+  // reload
+  let showsError = false;
 
   // Generate all pages for all locales. In development, only find out which
   // there are.
   async function generatePages() {
+    inlined.clear(); // Known again as the pages are rendered
     const localeData = loadLocaleData(locales, dataDir);
     const byBase = discoverPages();
     const routesConfig = loadRoutes(byBase);
@@ -537,9 +644,9 @@ export function multiLocalePlugin(options = {}) {
   // could write its pages last. A failed one, such as on a JSON file that is
   // invalid while being edited, keeps the last pages and the server running.
   let rebuilds = Promise.resolve();
-  function enqueue(rebuild) {
+  function enqueue(rebuild, logErrors = true) {
     rebuilds = rebuilds.then(rebuild).catch((err) => {
-      console.error(`  ✗ ${err.message}`);
+      if (logErrors) console.error(`  ✗ ${err.message}`);
     });
     return rebuilds;
   }
@@ -558,44 +665,97 @@ export function multiLocalePlugin(options = {}) {
     const routesFile = resolve("routes.config.json");
     watcher.add(routesFile);
 
+    // After an edit to CSS alone, the browser can replace the stylesheets and
+    // keep the page as it is. "inlined" when a page has one of them inline too.
+    const readStyles = () => {
+      const dir = join(currentOutputDir, "assets/styles");
+      return new Map(
+        listFiles(dir, [".css"]).map((file) => [
+          `/assets/styles/${file}`,
+          readFileSync(join(dir, file), "utf8"),
+        ]),
+      );
+    };
+    const swapStyles = async () => {
+      const before = readStyles();
+      await assetProcessor.processAssets();
+      const after = readStyles();
+      const edited = [...after.keys()].filter((path) => after.get(path) !== before.get(path));
+      const timestamp = Date.now();
+      server.ws.send({
+        type: "update",
+        updates: edited.map((path) => ({
+          type: "css-update",
+          path,
+          acceptedPath: path,
+          timestamp,
+        })),
+      });
+      return edited.some((path) => inlined.has(path)) ? "inlined" : "swapped";
+    };
+
     // Changes that come together, such as switching to another branch, make
     // one rebuild.
     let changes = new Map();
     const rebuild = async () => {
       const files = [...changes.keys()];
-      for (const [file, label] of changes)
-        console.log(`${label}: ${relative(process.cwd(), file)}`);
-      changes = new Map();
-      if (files.some((file) => isInside(`${srcDir}/assets`, file))) {
-        await assetProcessor.processAssets();
+      const onlyStyles = [...changes].every(
+        ([file, event]) =>
+          event === "change" && isInside(`${srcDir}/assets/css`, file) && file.endsWith(".css"),
+      );
+      for (const [file, event] of changes) {
+        console.log(`${EVENT_LABELS[event]}: ${relative(process.cwd(), file)}`);
       }
-      await generatePages();
-      server.ws.send({ type: "full-reload" });
+      changes = new Map();
+      try {
+        await apply(files, onlyStyles);
+        rebuildError = null;
+      } catch (err) {
+        rebuildError = err;
+        showsError = true;
+        const { message, stack, id } = err;
+        server.ws.send({ type: "error", err: { message, stack, id, plugin: "multi-locale" } });
+        throw err;
+      }
     };
-    const changed = (file, label) => {
+    const apply = async (files, onlyStyles) => {
+      const styles = onlyStyles && !rebuildError ? await swapStyles() : "";
+      if (styles === "swapped") return;
+      const hasAssets = files.some((file) => isInside(`${srcDir}/assets`, file));
+      if (hasAssets && !styles) await assetProcessor.processAssets();
+      await generatePages();
+      // An asset can change without the pages that use it. For the rest, each
+      // tab finds out by itself what is new: see client/dev-client.js.
+      const isImage = (file) => OPTIMIZABLE_IMAGE_EXTENSIONS.includes(extname(file).toLowerCase());
+      if (showsError || (hasAssets && !styles) || files.some(isImage)) {
+        server.ws.send({ type: "full-reload" });
+      } else {
+        server.ws.send({ type: "custom", event: "multi-locale:update" });
+      }
+      showsError = false;
+    };
+    const changed = (file, event) => {
       if (changes.size === 0) enqueue(rebuild);
-      changes.set(file, label);
+      changes.set(file, event);
     };
 
     const version = (file) => {
       const stats = statSync(file, { throwIfNoEntry: false });
       return stats && `${stats.mtimeMs} ${stats.size}`;
     };
-    const onChange = (event, label) =>
+    for (const event of Object.keys(EVENT_LABELS)) {
       // Vite reports absolute paths, for every file under its root
       watcher.on(event, (file) => {
         if (!isSource(file) && resolve(file) !== routesFile) return;
         const before = version(file);
-        changed(file, label);
+        changed(file, event);
         // The file may still be being written, and the watcher ignores what
         // happens to it in the next 50 ms: look again after that.
         setTimeout(() => {
-          if (version(file) !== before) changed(file, label);
+          if (version(file) !== before) changed(file, event);
         }, 60).unref();
       });
-    onChange("change", "📝 File changed");
-    onChange("add", "➕ File added");
-    onChange("unlink", "🗑️  File deleted");
+    }
   }
 
   // A request path mapped to an existing file inside the output dir; null
@@ -621,6 +781,8 @@ export function multiLocalePlugin(options = {}) {
   function sendFile(res, file) {
     const type = MIME_TYPES[extname(file).toLowerCase()] || "application/octet-stream";
     res.setHeader("Content-Type", type);
+    // Otherwise a reload after an edit shows the old stylesheet or script
+    if (!isProduction) res.setHeader("Cache-Control", "no-store");
     res.end(readFileSync(file, type === "text/html" ? "utf8" : undefined));
   }
 
@@ -632,13 +794,17 @@ export function multiLocalePlugin(options = {}) {
 
   async function serve(req, res, next) {
     const urlPath = req.url.split("?")[0];
+    if (urlPath === CLIENT_URL && !isProduction) {
+      return sendFile(res, fileURLToPath(new URL("./client/dev-client.js", import.meta.url)));
+    }
     await rebuilds; // one may be under way: answer with its result
 
     // Serve shared assets from /assets/ - prevent locale prefixing
     if (urlPath.startsWith("/assets/")) {
       const file = outputFile(urlPath);
       if (file) {
-        res.setHeader("Cache-Control", "public, max-age=31536000"); // 1 year cache
+        // Built names change with the content. Development ones don't: see sendFile
+        if (isProduction) res.setHeader("Cache-Control", "public, max-age=31536000");
         return sendFile(res, file);
       }
     }
@@ -691,6 +857,29 @@ export function multiLocalePlugin(options = {}) {
 
   return {
     name: "multi-locale",
+
+    // The site is a set of pages: an unknown URL is a 404. By default, Vite
+    // takes it for a route of a single-page app and answers with index.html.
+    config(config) {
+      const settings = config.appType ? {} : { appType: "mpa" };
+      const { root = ".", publicDir, build = {} } = config;
+      const input = build.rollupOptions?.input ?? build.rolldownOptions?.input;
+      if (input || build.lib || existsSync(join(root, "index.html"))) return settings;
+      // Nothing for Vite itself to build: give it an empty entry, and leave
+      // the output and the public files to this plugin
+      return {
+        ...settings,
+        ...(publicDir === undefined && { publicDir: false }),
+        build: {
+          ...(build.outDir === undefined && { outDir: outputDir }),
+          ...(build.emptyOutDir === undefined && { emptyOutDir: false }),
+          rollupOptions: { input: EMPTY_ENTRY },
+        },
+      };
+    },
+
+    resolveId: (id) => (id === EMPTY_ENTRY ? id : undefined),
+    load: (id) => (id === EMPTY_ENTRY ? "" : undefined),
 
     configResolved(config) {
       // Detect production mode using config.mode
@@ -746,8 +935,13 @@ export function multiLocalePlugin(options = {}) {
 
       // Generate initial pages and assets (async)
       enqueue(async () => {
-        await assetProcessor.processAssets();
-        await generatePages();
+        try {
+          await assetProcessor.processAssets();
+          await generatePages();
+        } catch (err) {
+          rebuildError = err;
+          throw err;
+        }
       });
 
       // Setup file watcher
@@ -775,7 +969,8 @@ export function multiLocalePlugin(options = {}) {
             if (!chunk.includes("/@vite/client")) {
               chunk = chunk.replace(
                 /<head>/i,
-                '<head>\n  <script type="module" src="/@vite/client"></script>',
+                `<head>\n  <script type="module" src="/@vite/client"></script>` +
+                  `<script type="module" src="${CLIENT_URL}"></script>`,
               );
             }
           }
@@ -806,6 +1001,8 @@ export function multiLocalePlugin(options = {}) {
           assetProcessor.imageCacheDir = `${cachePrefix()}-images`;
           pageRenderer.markdown.openCache(`${cachePrefix()}-markdown.json`);
         }
+        siteChecks?.clear();
+        pageRenderer.checks = isProduction ? siteChecks : null;
         // Process assets for both dev and production
         await assetProcessor.processAssets();
         await generatePages();
@@ -824,7 +1021,27 @@ export function multiLocalePlugin(options = {}) {
     async writeBundle() {
       if (isProduction) {
         console.log("✅ Multi-locale build complete!");
+        built = true;
       }
+    },
+
+    // Last, as other plugins may add files that pages link to
+    closeBundle: {
+      order: "post",
+      sequential: true,
+      handler() {
+        if (!built || !siteChecks) return;
+        built = false;
+        const { problems, pages } = siteChecks.find({ dir: currentOutputDir, dataDir });
+        if (problems.length === 0) return;
+        if (buildState) {
+          // So that the next build finds them too
+          for (const page of pages) buildState.forget(page.file);
+          buildState.save();
+        }
+        if (checks === "error") throw new Error(formatProblems(problems));
+        console.warn(`⚠️  ${formatProblems(problems)}`);
+      },
     },
   };
 }

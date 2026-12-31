@@ -7,20 +7,29 @@ A Vite plugin that turns [Eta](https://eta.js.org/) templates + locale JSON file
 
 - **i18n without repeating templates:** write a page once, get it in every locale.
 - **Markdown inside your templates:** `.md` files render straight into an Eta layout.
-- **Fast:** 1,000 Markdown files in two locales (2,000 pages) build in 1.6 s, where Eleventy 3.2 takes 2.2 s on the same content and machine. Time it on yours with `npm run bench`.
-- **Few dependencies:** `eta`, `marked` and `yaml`, none of which has dependencies of its own, plus `sharp` if you install it to optimise images.
+- **Fast:** 2,000 Markdown pages build in 0.8 s, and in 0.3 s after an edit. See [how it compares](#speed) with Hugo, Eleventy, Astro, VitePress and Zensical.
+- **Few dependencies:** `eta`, `md4w` and `yaml`, none of which has dependencies of its own, plus `sharp` if you install it to optimise images.
 
 Designed to be light: the [demo site](./src) ships under 8 KB total transfer per locale.
 
 > **Renamed in 3.0.0**: previously published as `vite-ssr-nunjucks-i18n-basic` (Nunjucks-backed). The 3.x line replaces the templating engine with Eta — see [CHANGELOG](./CHANGELOG.md) for the migration guide.
 
-## Install
+## Quick start
 
 ```bash
-npm install vite-ssr-i18n-basic
+npx vite-ssr-i18n-basic my-site
+cd my-site
+npm install
+npm run dev
 ```
 
-## Quick start
+You get a small site in English and French: a layout, a page made from a template, one in Markdown, and a language menu. `npm run build` writes it to `dist/`.
+
+### In an existing project
+
+```bash
+npm install -D vite vite-ssr-i18n-basic
+```
 
 `vite.config.js`:
 
@@ -35,23 +44,11 @@ export default defineConfig({
       defaultLocale: "en",
       siteUrl: "https://example.com",
     }),
-    // Vite needs an entry; this gives it one and discards the output.
-    {
-      name: "virtual-entry",
-      resolveId(id) { if (id === "virtual:static-site") return id; },
-      load(id) { if (id === "virtual:static-site") return ""; },
-    },
   ],
-  publicDir: "public",
-  build: {
-    outDir: "dist",
-    emptyOutDir: false,
-    rollupOptions: { input: "virtual:static-site", output: { entryFileNames: ".vite/[name].js" } },
-  },
 });
 ```
 
-Then `npm run build` and the plugin emits `dist/en/`, `dist/fr/`, sitemaps, etc.
+Vite needs no other settings. If you set `build.rollupOptions.input` or have an `index.html` at the root, Vite builds that too, and `build.emptyOutDir` must then be `false`.
 
 ## Required directory layout
 
@@ -136,6 +133,7 @@ All helpers are available as bare identifiers in templates.
 | `inline_asset(logicalPath)`     | Read the processed (minified, hashed) asset's contents and return them inline. Pair with `<%~` for critical CSS.   |
 | `data_uri(logicalPath)`         | Return a `data:` URI (MIME inferred; SVG URL-encoded, others base64). Pair with `<%~` to inline a small LCP image. |
 | `manifest`                      | The full asset manifest object.                                                                                    |
+| `siteUrl`                       | The `siteUrl` option. `hreflang` links need full addresses: `absoluteUrl(getLocalizedUrl(currentPage, l), siteUrl)`. |
 | `getLocalizedUrl(path, locale)` | Localized URL for the current page in another locale (hreflang).                                                   |
 | `getRouteUrl(key, locale?)`     | URL for a route by key.                                                                                            |
 | `isCurrentLocale(locale)`       | `true` when rendering for `locale`.                                                                                |
@@ -174,14 +172,15 @@ All options have sensible defaults:
 | `devOutputDir` | `".tmp"` | Dev mode output (cleaned on exit). |
 | `defaultLocale` | `"en"` | Must appear in `locales`. |
 | `locales` | `["en", "fr"]` | |
-| `siteUrl` | `"https://example.com"` | Used in sitemaps and `absoluteUrl`. |
+| `siteUrl` | `"https://example.com"` | Used in sitemaps, and available in templates: `absoluteUrl(path, siteUrl)`. |
 | `localesMeta` | `{}` | Per-locale `{ name, rtl }`. |
 | `emitSitemaps` | `true` | |
 | `emit404s` | `true` | |
 | `emitWebmanifest` | `true` | Set to `false` to skip per-locale `site.webmanifest` generation. |
 | `linkRewrite` | `"safety-net"` | Turns page keys in `href` into that page's route, and resolves other relative `href`/`src` against the page's folder under `basePath`. `"off"` disables. |
 | `emitRootRedirect` | `locales.length > 1` | Root `index.html` that redirects to the visitor's language. Off by default for a single locale, so a page routed to `/` is not overwritten. |
-| `markdown` | `{}` | `.md` pages: `{ layout, eta, extensions }`. See [Markdown pages](#markdown-pages). |
+| `markdown` | `{}` | `.md` pages: `{ layout, eta, highlight, parser, extensions }`. See [Markdown pages](#markdown-pages). |
+| `checks` | `"warn"` | What a production build does about missing translations and links to nothing: list them, fail with `"error"`, or `false` to skip. See [Checks](#checks). |
 | `incremental` | `false` | Production builds only render the pages that changed. See [Incremental builds](#incremental-builds). |
 | `minifyHtml` | `true` | Minify every emitted HTML file (pages, 404s, root redirect) in production: comments are removed and whitespace collapsed. Attributes, inline scripts and styles, and elements such as `<pre>` are left as written. `false` skips it. |
 | `copyPublic` | `true` | |
@@ -211,10 +210,83 @@ createMultiLocalePlugin({
   markdown: {
     layout: "/layouts/main",
     eta: false,
-    extensions: [], // passed to marked.use(), after the built-ins
+    highlight: false, // see below
+    extensions: [], // for marked, see below
+    parser: "md4w", // or "marked", the default with extensions
   },
 });
 ```
+
+### Extensions
+
+Markdown is parsed by [md4w](https://github.com/ije/md4w), which is written in C and compiled to WebAssembly: it is most of the reason why large sites build [fast](#speed). It has no extensions. For those, install [marked](https://marked.js.org/), which is then used instead:
+
+```bash
+npm install -D marked
+```
+
+```js
+import footnote from "marked-footnote";
+
+createMultiLocalePlugin({ markdown: { extensions: [footnote()] } });
+```
+
+`parser: "marked"` uses it without extensions. Pages look the same with both, and headings have the same ids. The differences with md4w:
+
+- Strikethrough inside a word, such as `a~~b~~c`, stays as it is written.
+- Task lists get the classes `task-list-item` and `task-list-item-checkbox`.
+
+md4w is pinned to one exact version, as precompiled code is harder to review than JavaScript.
+
+### Code highlighting
+
+Code is coloured while building, so pages need no script for it. Install [highlight.js](https://highlightjs.org/), which has no dependencies:
+
+```bash
+npm install -D highlight.js
+```
+
+```js
+createMultiLocalePlugin({ markdown: { highlight: true } });
+```
+
+A block needs its language after the opening `` ``` ``. Without one, or with one that highlight.js does not know, it stays plain. The colours are up to your CSS: copy one of the [themes](https://github.com/highlightjs/highlight.js/tree/main/src/styles), or start with this one, for light and dark mode:
+
+```css
+:root { color-scheme: light dark; }
+.hljs-comment { color: light-dark(#59636e, #9198a1); }
+.hljs-keyword, .hljs-selector-tag { color: light-dark(#cf222e, #ff7b72); }
+.hljs-string, .hljs-regexp { color: light-dark(#0a3069, #a5d6ff); }
+.hljs-number, .hljs-literal, .hljs-attr, .hljs-attribute { color: light-dark(#0550ae, #79c0ff); }
+.hljs-title, .hljs-section { color: light-dark(#8250df, #d2a8ff); }
+.hljs-name, .hljs-tag { color: light-dark(#116329, #7ee787); }
+.hljs-built_in, .hljs-type { color: light-dark(#953800, #ffa657); }
+```
+
+To use another highlighter, give a function `(code, language) => html`. It returns the coloured code, a whole `<pre>`, or `undefined` to leave the block plain. With [Shiki](https://shiki.style/):
+
+```js
+import { createHighlighter } from "shiki";
+
+const shiki = await createHighlighter({ themes: ["github-light"], langs: ["js", "css"] });
+const highlight = (code, lang) =>
+  shiki.getLoadedLanguages().includes(lang)
+    ? shiki.codeToHtml(code, { lang, theme: "github-light" })
+    : undefined;
+```
+
+With a function, as with `extensions`, Markdown is parsed on one core and not kept between builds.
+
+## Speed
+
+[![Build times of this plugin, Hugo, Eleventy, Astro, VitePress and Zensical](https://raw.githubusercontent.com/guilbep/vite-ssr-i18n-basic/benchmarks/results.svg)](https://github.com/guilbep/vite-ssr-i18n-basic/tree/benchmarks)
+
+Measured [every week](./.github/workflows/benchmark.yml) with the latest version of each tool, best of 3. Half of the pages are in English and half in French, all different, in a plain layout without syntax highlighting. It is not the same job for each:
+
+- VitePress also makes a client-side app, and Zensical a full documentation theme, with a search index and a menu of all pages.
+- This plugin also minifies the HTML and writes sitemaps, which the others were not asked to.
+
+Run it on your machine with `node bench/compare.js <folder>`.
 
 ## Co-located page variants
 
@@ -224,6 +296,21 @@ src/pages/about.fr.eta     # used for /fr/
 ```
 
 The locale-specific file wins; otherwise the default is used and the missing locale appears in `alternates` for hreflang.
+
+## Checks
+
+A production build lists the mistakes that are easy to miss:
+
+```
+⚠️  2 problems found:
+   src/data/fr.json has no "homepage.title": index.eta shows the "en" text
+   /fr/tarifs (written "tarifs.html") does not exist: linked from about.md and 3 more
+```
+
+- **Translations:** every key that a page asks `t()` for and that its language does not have.
+- **Links:** every `href` and `src` to a page or file of your own site that is not in the output. Links to other sites and the `#part` of a link are not checked, nor is anything with `linkRewrite: "off"`.
+
+Use `checks: "error"` to make the build fail on them, in CI for instance. If your host serves paths that are not files, such as redirects or an API, keep `"warn"`.
 
 ## Faster builds in CI
 

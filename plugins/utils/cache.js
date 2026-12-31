@@ -15,7 +15,7 @@ export function writeCacheFile(file, content) {
   renameSync(partial, file);
 }
 
-// Strings by key, in one JSON file, read when first needed
+// Strings by contentKey() of what they come from, in one JSON file, read when first needed
 export class TextCache {
   constructor(file, version) {
     this.file = file;
@@ -34,9 +34,17 @@ export class TextCache {
     }
   }
 
-  get(content, compute) {
+  has(key) {
     if (!this.saved) this.#load();
-    const key = contentKey(content);
+    return this.used.has(key) || this.saved.has(key);
+  }
+
+  set(key, value) {
+    this.used.set(key, value);
+  }
+
+  get(key, compute) {
+    if (!this.saved) this.#load();
     let value = this.used.get(key) ?? this.saved.get(key);
     if (typeof value !== "string") value = compute();
     this.used.set(key, value);

@@ -47,6 +47,18 @@ for (const mode of ["dev", "preview"]) {
       });
     }
 
+    await t.test("caches assets only when their name has a hash", async () => {
+      const res = await fetch(`${url}/assets/sample.woff2`);
+      const expected = mode === "dev" ? "no-store" : "public, max-age=31536000";
+      assert.equal(res.headers.get("cache-control"), expected);
+    });
+
+    await t.test("answers an unknown URL with a 404", async () => {
+      for (const path of ["/robots.txt", "/en/unknown", "/unknown"]) {
+        assert.equal((await fetch(url + path, { headers: { accept: "text/html" } })).status, 404);
+      }
+    });
+
     await t.test("serves nothing from outside the output directory", async () => {
       site.write("secret.txt", "outside-output-file");
       for (const path of ["/assets/%2e%2e/%2e%2e/secret.txt", "/en/../../secret.txt"]) {
@@ -99,4 +111,91 @@ test("the dev server rebuilds when a source changes", async (t) => {
   site.edit("routes.config.json", '"path": "/"', '"path": "/start"');
   await until("a new route", page("start", "Edited"));
   await until("its old path", gone(""));
+});
+
+test("an edit to CSS replaces the stylesheet and keeps the page", async (t) => {
+  const site = createSite(t, "single-locale");
+  site.write("src/assets/css/base.css", "body { margin: 0 }");
+  site.write("src/assets/css/page.css", '@import "./base.css";\nbody { color: red }');
+  site.write("src/assets/css/other.css", "a { color: red }");
+  site.write("src/assets/css/inline.css", "b { color: red }");
+  site.write(
+    "src/pages/inline.eta",
+    "<style><%~ inline_asset('/assets/styles/inline.css') %></style>",
+  );
+  site.edit(
+    "routes.config.json",
+    '"routes": [',
+    '"routes": [{ "key": "inline", "path": "/inline", "title": "Inline" },',
+  );
+  const { url } = await site.serve("dev", "/de/inline");
+
+  // What the browser is told, without a browser
+  const client = await (await fetch(`${url}/@vite/client`)).text();
+  const token = /wsToken = "([^"]*)"/.exec(client)?.[1] ?? "";
+  const socket = new WebSocket(`${url.replace("http", "ws")}/?token=${token}`, "vite-hmr");
+  t.after(() => socket.close());
+  const messages = [];
+  socket.addEventListener("message", ({ data }) => messages.push(JSON.parse(data)));
+  await until("the socket", () => messages.some((m) => m.type === "connected"));
+  const told = async (what, match) => {
+    await until(what, () => messages.some(match));
+    return messages.splice(0);
+  };
+  const isReload = (m) => m.type === "full-reload";
+  const isUpdate = (m) => m.type === "custom" && m.event === "multi-locale:update";
+  const swaps = (path) => (m) =>
+    m.type === "update" && m.updates.some((u) => u.type === "css-update" && u.path === path);
+
+  // The watcher may still be on its first scan: repeat the first edit
+  let n = 0;
+  await until("the watcher", () => {
+    site.write("src/assets/css/other.css", `a { order: ${n++} }`);
+    return messages.some(swaps("/assets/styles/other.css"));
+  });
+  await sleep(200);
+  messages.length = 0;
+
+  site.write("src/assets/css/base.css", "body { margin: 1px }");
+  const imported = await told("an imported file", swaps("/assets/styles/page.css"));
+  assert.ok(!imported.some(isReload), "no reload");
+  assert.ok(!imported.some(swaps("/assets/styles/other.css")), "only what changed");
+  assert.match(await (await fetch(`${url}/assets/styles/page.css`)).text(), /1px/);
+
+  site.write("src/assets/css/inline.css", "b { color: blue }");
+  await told("an update for inline CSS", isUpdate);
+  assert.match(await (await fetch(`${url}/de/inline`)).text(), /blue/);
+
+  site.write("src/pages/inline.eta", "<p>no longer inline</p>");
+  await told("the new page", isUpdate);
+  await fetch(`${url}/de/inline`);
+  site.write("src/assets/css/inline.css", "b { color: green }");
+  await told("a swap once it is not inline", swaps("/assets/styles/inline.css"));
+});
+
+test("the dev server shows errors in the browser, until they are fixed", async (t) => {
+  const site = createSite(t, "single-locale");
+  const { url } = await site.serve("dev", "/de/");
+  const get = async (path) => {
+    const res = await fetch(url + path);
+    return `${res.status} ${await res.text()}`;
+  };
+  const shows = (path, pattern) => async () => pattern.test(await get(path));
+  assert.match(await get("/de/"), /^200 [^]*src="\/@multi-locale\/client"/);
+  assert.match(await get("/@multi-locale/client"), /^200 [^]*multi-locale:update/);
+
+  // The watcher may still be on its first scan: repeat the first edit
+  await until("the watcher", () => {
+    site.write("src/pages/index.eta", `<%= missing.value %><!-- ${Date.now()} -->`);
+    return shows("/de/", /^500 [^]*missing is not defined/)();
+  });
+  assert.match(await get("/de/guide"), /^200 /, "the other pages work");
+  site.write("src/pages/index.eta", "<p>fixed</p>");
+  await until("the fixed page", shows("/de/", /^200 [^]*fixed/));
+
+  const data = site.read("src/data/de.json");
+  site.write("src/data/de.json", '{ "greeting": ');
+  await until("invalid data", shows("/de/", /^500 [^]*de\.json is not valid JSON/));
+  site.write("src/data/de.json", data);
+  await until("the fixed data", shows("/de/", /^200 /));
 });

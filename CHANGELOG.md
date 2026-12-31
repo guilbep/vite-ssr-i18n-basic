@@ -6,21 +6,57 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Breaking
 
+- Markdown is parsed with [md4w](https://github.com/ije/md4w), which was an option in 3.7.0: large sites build much faster. `marked` is no longer installed with the plugin. **If your site uses `markdown.extensions`, run `npm install -D marked`**, and nothing changes for it. Other pages look the same, except that `a~~b~~c` inside a word stays as written. Task lists get classes. `markdown.parser: "marked"` goes back.
 - `sharp` is no longer installed with the plugin. **If your site has images in `src/assets/images`, run `npm install --save-dev sharp`** to keep them optimised and to keep their WebP versions. Installing the plugin without it takes 4 MB instead of 33 MB.
+
+## [3.7.0] – 2026-12-31
 
 ### Added
 
+- `markdown.parser: "md4w"` parses Markdown with [md4w](https://github.com/ije/md4w), if the site has installed it: large sites build much faster. See [A faster parser](./README.md#a-faster-parser).
+
+### Fixed
+
+- Two images with the same name, such as `photo.jpg` and `photo.webp`, are both kept. Since 3.5.0 one could delete the other from the output. The `.webp` you made is used, and none is made from the `.jpg`.
+- The built-in 404 page has a small style of its own. It asked for five stylesheets that do not exist.
+- CSS is minified without spaces around `{` and `}` again.
+- A page with thousands of headings of the same text no longer takes long to build.
+
+## [3.6.0] – 2026-12-31
+
+### Added
+
+- `markdown.highlight` colours code blocks while building: `true` uses [highlight.js](https://highlightjs.org/), which the site installs, and a function can use any other highlighter. Off by default.
+
+## [3.5.0] – 2026-12-31
+
+### Added
+
+- `npx vite-ssr-i18n-basic my-site` makes a new site in two languages, ready to run.
+- The plugin gives Vite the settings it needs: `vite.config.js` no longer has to have an empty entry, `emptyOutDir: false` and `publicDir`. A configuration that sets `build.rollupOptions.input` works as before.
+- A production build lists missing translations and links to pages or files that do not exist. `checks: "error"` makes it fail on them, `checks: false` turns this off.
+- Templates can use `siteUrl`. Search engines only accept `hreflang` links with full addresses: `absoluteUrl(getLocalizedUrl(currentPage, l), siteUrl)`.
 - `incremental: true` makes a production build skip the pages whose source, layouts, translations, routes and assets are the same as when it last wrote them: 2,000 unchanged pages take 0.3 s. Off by default: a template that shows the date, or reads files on its own, would keep its old output.
 
 ### Changed
 
+- An edit changes the open page in place, in about 20 ms: scroll position, form input and open menus stay, and tabs that show other pages are left alone. The page still reloads after an edit to JavaScript, or when elements come or go in a page that has scripts. An edit to CSS replaces the stylesheet.
+- The dev server shows errors in the browser: a page that fails to render, and a `routes.config.json` or translation file that is not valid JSON.
 - The dev server renders a page when it is opened instead of rendering the whole site first and after every edit. On 2,000 pages, the first one shows after 0.4 s instead of 2.2 s, and an edit to a layout after 35 ms instead of 1.5 s. Changes that come together make one rebuild. An error in a page is reported when the page is opened.
 - Images are encoded in parallel and kept in Vite's `cacheDir` between builds. 12 photos took 26 s in every build that started without `dist`; on 4 cores they now take 6 s the first time and 0.3 s after that. PNGs are compressed with sharp's effort 7 instead of 10: about the same size in half the time.
+- Large sites use all cores: they parse the Markdown, minify and write the pages. A first build of 2,000 different pages takes 0.8 s instead of 1.7 s, and one with nothing changed 0.4 s instead of 0.8 s. Sites under about 1.5 MB of Markdown, or with `markdown.extensions`, use one core as before.
+- HTML is minified in one pass, in less than half the time, with the same result.
 - Parsed Markdown is kept in `cacheDir` too: 2,000 pages build in 0.6 s instead of 1.2 s when most did not change. See "Faster builds in CI" in the README.
 - `yaml` replaces `js-yaml` and its dependency `argparse`.
 
 ### Fixed
 
+- A link such as `about.md#team` or `/about?x=1` leads to the page's translated address, like `about.md` does.
+- `getLocalizedUrl('/about.html', 'fr')` finds the page's French address, as links in a page do. It gave `/fr/about.html` even when the page was at `/fr/a-propos`.
+- A link to a public file with a space or an accent in its name is left alone. It got the language in front, and led nowhere.
+- `vite preview` and the dev server answer an unknown URL with a 404. The preview used to show the home page, which hid broken links. Set `appType: "spa"` in `vite.config.js` to go back.
+- A translation file that is not valid JSON fails the build. It went on, with the translation keys in the pages.
+- Edits to CSS and JS did not show in the browser during development: the dev server let it keep them for a year. **Reload once without the cache (Ctrl+Shift+R, or Cmd+Shift+R) after upgrading**, to drop the copies it still has.
 - A page with an empty frontmatter block failed the build.
 - The dev server missed an edit when a file took more than a moment to be written: it read half of it, and Vite's watcher does not report what follows within 50 ms.
 - On Windows, CSS, JS and Markdown assets had wrong entries in the asset manifest, so `asset()` and `inline_asset()` did not find them.
@@ -31,6 +67,7 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Internal
 
+- `bench/compare.js` times the same site with Hugo, Eleventy, Astro, VitePress and Zensical. A workflow runs it every week and updates the results in the README, from the `benchmarks` branch.
 - CI covers Windows, macOS and Vite 5, runs without an npm cache, and checks the contents of the package in `npm test`. The release job uses only GitHub's own actions.
 
 ## [3.4.0] – 2026-12-31

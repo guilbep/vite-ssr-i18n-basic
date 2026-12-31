@@ -1,0 +1,15 @@
+{
+  "site": {
+    "name": "Mon site",
+    "description": "Un site en français et en anglais."
+  },
+  "nav": {
+    "pages": "Pages",
+    "languages": "Langues"
+  },
+  "home": {
+    "title": "Bienvenue",
+    "text": "Un seul modèle, src/pages/index.eta, produit cette page dans chaque langue. Les textes sont dans src/data.",
+    "more": "À propos de ce site"
+  }
+}

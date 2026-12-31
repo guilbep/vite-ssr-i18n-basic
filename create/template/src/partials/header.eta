@@ -1,0 +1,12 @@
+<header>
+  <nav aria-label="<%= t('nav.pages') %>">
+    <% for (const item of navItems) { %>
+    <a href="<%= item.path %>"<% if (item.path === currentPage) { %> aria-current="page"<% } %>><%= item.title %></a>
+    <% } %>
+  </nav>
+  <nav aria-label="<%= t('nav.languages') %>">
+    <% for (const l of locales) { %>
+    <a href="<%= getLocalizedUrl(currentPage, l) %>" lang="<%= l %>" hreflang="<%= l %>"<% if (l === locale) { %> aria-current="true"<% } %>><%= l.toUpperCase() %></a>
+    <% } %>
+  </nav>
+</header>

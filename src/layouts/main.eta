@@ -2,11 +2,15 @@
 <html lang="<%= locale %>" dir="<%= rtl ? 'rtl' : 'ltr' %>">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="<%= t('description') %>">
+  <link rel="icon" href="data:,"><% /* No icon: replace it with yours */ %>
   <title><%= t('title') || 'My Site' %></title>
   <% for (const l of alternates) { %>
-  <link rel="alternate" hreflang="<%= l %>" href="<%= getLocalizedUrl(currentPage, l) %>">
+  <link rel="alternate" hreflang="<%= l %>" href="<%= absoluteUrl(getLocalizedUrl(currentPage, l), siteUrl) %>">
   <% } %>
-  <link rel="alternate" hreflang="x-default" href="<%= getLocalizedUrl(currentPage, defaultLocale) %>">
+  <link rel="alternate" hreflang="x-default" href="<%= absoluteUrl(getLocalizedUrl(currentPage, defaultLocale), siteUrl) %>">
+  <style>nav a { display: inline-block; padding: 0.75rem }</style>
 </head>
 <body>
   <%~ include('/partials/header') %>

@@ -26,7 +26,6 @@ export function siteKey({ values, templates, files, paths }) {
       [
         fileURLToPath(new URL("../../package.json", import.meta.url)), // our version
         require.resolve("eta"),
-        require.resolve("marked"),
         ...paths,
       ].map(read),
       templates.map(([dir, extensions]) =>
@@ -64,6 +63,11 @@ export class BuildState {
 
   wrote(name, output, sourceKey) {
     this.pages[name] = [sourceKey, stamp(output)];
+  }
+
+  // Render it again next time, whatever happens to its source
+  forget(name) {
+    delete this.pages[name];
   }
 
   save() {

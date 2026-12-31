@@ -2,16 +2,59 @@
 // else. Everything whose meaning depends on its exact text is copied as is:
 // attribute values, and the content of scripts, styles, <pre>, …
 //
-// It is not a parser: each pattern below matches one token at the current
-// position and, when a token is never closed, runs to the end of the input.
-// So malformed HTML is copied, never cut, and the time taken is linear.
+// It is not a parser: it goes through the text once, from one token to the
+// next, and a token that is never closed runs to the end of the input. So
+// malformed HTML is copied, never cut, and the time taken is linear.
+//
+// Most of a page stays as it is, so nothing is copied until something has to
+// go: `from` is where the part that is still to be copied starts.
 
 const COMMENT = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))/y;
-// A quote only opens a value after "=": <p title=it's> is a complete tag.
-const TAG = /<\/?([a-z][^\s/>]*)(?:=[ \t\n\f\r]*(?:"[^"]*(?:"|$)|'[^']*(?:'|$))|[^>])*(?:>|$)/iy;
 const OTHER_MARKUP = /<[!?/][^>]*(?:>|$)/y; // doctype, </>, <?…>
+
+const LT = 60;
+const GT = 62;
+const SLASH = 47;
+const EQUALS = 61;
+const DOUBLE_QUOTE = 34;
+const SINGLE_QUOTE = 39;
+const SPACE = 32;
+
+const isLetter = (code) => (code | 32) >= 97 && (code | 32) <= 122;
 // HTML's own whitespace: \s would also collapse non-breaking spaces.
-const WHITESPACE = /[ \t\n\f\r]+/g;
+const isSpace = (code) => code === SPACE || code === 10 || code === 9 || code === 13 || code === 12;
+
+const endsName = (code) =>
+  code === GT ||
+  code === SLASH ||
+  code === SPACE ||
+  (code >= 9 && code <= 13) ||
+  (code > 127 && /\s/.test(String.fromCharCode(code)));
+
+const endOf = (pattern, html, pos) => {
+  pattern.lastIndex = pos;
+  return pattern.test(html) ? pattern.lastIndex : -1;
+};
+
+// Where the tag ends whose name ends at `pos`. A quote only opens a value
+// after "=": <p title=it's> is a complete tag.
+function endOfTag(html, pos) {
+  let afterEquals = false;
+  for (; pos < html.length; pos++) {
+    const code = html.charCodeAt(pos);
+    if (code === GT) return pos + 1;
+    if (afterEquals && (code === DOUBLE_QUOTE || code === SINGLE_QUOTE)) {
+      pos = html.indexOf(html[pos], pos + 1);
+      if (pos === -1) break;
+      afterEquals = false;
+    } else if (code === EQUALS) {
+      afterEquals = true;
+    } else if (!isSpace(code)) {
+      afterEquals = false;
+    }
+  }
+  return html.length;
+}
 
 const VERBATIM_ELEMENTS = new Set([
   "script",
@@ -27,58 +70,78 @@ const VERBATIM_ELEMENTS = new Set([
   "plaintext",
 ]);
 
+const VERBATIM_END = new Map(
+  [...VERBATIM_ELEMENTS].map((name) => [name, new RegExp(`</${name}(?=[\\s/>])|$`, "gi")]),
+);
+
 export function minifyHtml(html) {
-  const out = [];
+  let out = "";
+  let from = 0;
   let pos = 0;
-  let endsWithSpace = false;
+  let endsWithSpace = false; // the output so far
 
-  const emit = (chunk) => {
-    if (!chunk) return;
-    out.push(chunk);
-    endsWithSpace = chunk.endsWith(" ");
-  };
-
-  const take = (pattern) => {
-    pattern.lastIndex = pos;
-    const match = pattern.exec(html);
-    if (match) pos = pattern.lastIndex;
-    return match;
-  };
-
-  const takeText = () => {
-    const next = html.indexOf("<", pos + 1);
-    const end = next === -1 ? html.length : next;
-    const text = html.slice(pos, end).replace(WHITESPACE, " ");
-    pos = end;
-    // One space is enough on both sides of a removed comment
-    emit(endsWithSpace && text[0] === " " ? text.slice(1) : text);
+  // Leave out what is between `start` and `end`
+  const skip = (start, end) => {
+    out += html.slice(from, start);
+    from = end;
   };
 
   while (pos < html.length) {
-    let match;
-    if (html[pos] !== "<") {
-      takeText();
-    } else if ((match = take(TAG))) {
-      emit(match[0]);
-      const name = match[1].toLowerCase();
-      if (match[0][1] !== "/" && VERBATIM_ELEMENTS.has(name)) {
-        const end = new RegExp(`</${name}(?=[\\s/>])|$`, "gi");
-        end.lastIndex = pos;
-        const { index } = end.exec(html);
-        emit(html.slice(pos, index));
-        pos = index;
+    const code = html.charCodeAt(pos);
+    if (isSpace(code)) {
+      const start = pos++;
+      while (isSpace(html.charCodeAt(pos))) pos++;
+      if (endsWithSpace) {
+        // One space is enough on both sides of a removed comment
+        skip(start, pos);
+      } else if (code === SPACE) {
+        if (pos > start + 1) skip(start + 1, pos);
+      } else {
+        skip(start, pos);
+        out += " ";
       }
-    } else if ((match = take(COMMENT))) {
-      // Kept: <!--[if …]> and <!--! license -->, and one that never ends
-      const comment = match[0];
-      if (/^<!--(?:\[if|!)/i.test(comment) || !comment.endsWith(">")) {
-        emit(comment);
-      }
-    } else if ((match = take(OTHER_MARKUP))) {
-      emit(match[0]);
-    } else {
-      takeText(); // a "<" that opens nothing
+      endsWithSpace = true;
+      continue;
     }
+    const start = pos++;
+    if (code !== LT) {
+      // On to the next space or tag. NaN, at the end, stops it too
+      let text = html.charCodeAt(pos);
+      while (text > LT || (text > SPACE && text !== LT)) text = html.charCodeAt(++pos);
+      endsWithSpace = false;
+      continue;
+    }
+
+    const next = html.charCodeAt(pos);
+    const closes = next === SLASH;
+    if (isLetter(closes ? html.charCodeAt(pos + 1) : next)) {
+      const nameStart = closes ? pos + 1 : pos;
+      let nameEnd = nameStart + 1;
+      while (nameEnd < html.length && !endsName(html.charCodeAt(nameEnd))) nameEnd++;
+      pos = endOfTag(html, nameEnd);
+      endsWithSpace = false;
+      if (closes) continue;
+      const end = VERBATIM_END.get(html.slice(nameStart, nameEnd).toLowerCase());
+      if (end) {
+        end.lastIndex = pos;
+        pos = end.exec(html).index;
+      }
+      continue;
+    }
+    const commentEnd = html.startsWith("<!--", start) ? endOf(COMMENT, html, start) : -1;
+    if (commentEnd !== -1) {
+      // Kept: <!--[if …]> and <!--! license -->, and one that never ends
+      const kept =
+        /^(?:\[if|!)/i.test(html.slice(start + 4, start + 7)) || html[commentEnd - 1] !== ">";
+      pos = commentEnd;
+      if (kept) endsWithSpace = false;
+      else skip(start, pos);
+      continue;
+    }
+    // Otherwise a "<" that opens nothing: it is text
+    endsWithSpace = false;
+    const otherEnd = endOf(OTHER_MARKUP, html, start);
+    if (otherEnd !== -1) pos = otherEnd;
   }
-  return out.join("").trim();
+  return (out + html.slice(from)).trim();
 }
