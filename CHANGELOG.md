@@ -32,7 +32,7 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ### Internal
 
-- `bench/compare.js` times the same site with Hugo, Eleventy, Astro, VitePress and Zensical. The results are in the README.
+- `bench/compare.js` times the same site with Hugo, Eleventy, Astro, VitePress and Zensical. A workflow runs it every week and updates the results in the README, from the `benchmarks` branch.
 - CI covers Windows, macOS and Vite 5, runs without an npm cache, and checks the contents of the package in `npm test`. The release job uses only GitHub's own actions.
 
 ## [3.4.0] – 2026-12-31

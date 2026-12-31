@@ -218,19 +218,9 @@ createMultiLocalePlugin({
 
 ## Speed
 
-2,000 different Markdown pages, half in English and half in French, in seconds:
+[![Build times of this plugin, Hugo, Eleventy, Astro, VitePress and Zensical](https://raw.githubusercontent.com/guilbep/vite-ssr-i18n-basic/benchmarks/results.svg)](https://github.com/guilbep/vite-ssr-i18n-basic/tree/benchmarks)
 
-| | First build | Nothing changed | One page edited |
-|---|--:|--:|--:|
-| **vite-ssr-i18n-basic**, `incremental` | 0.98 | **0.24** | **0.34** |
-| **vite-ssr-i18n-basic** | 0.92 | 0.71 | 0.75 |
-| Hugo 0.172 | **0.67** | 0.64 | 0.83 |
-| Eleventy 3.2 | 1.51 | 1.54 | 1.70 |
-| Astro 7.5 | 4.55 | 3.97 | 4.09 |
-| VitePress 1.6 | 23.04 | 22.65 | 22.80 |
-| Zensical 0.1.8 | 38.43 | 4.44 | 4.46 |
-
-Best of 3, on 4 cores (Xeon, 2.3 GHz) with Node 22, on 31 December 2026. All have the same content in a plain layout, without syntax highlighting. It is not the same job for each:
+Measured [every week](./.github/workflows/benchmark.yml) with the latest version of each tool, best of 3. Half of the pages are in English and half in French, all different, in a plain layout without syntax highlighting. It is not the same job for each:
 
 - VitePress also makes a client-side app, and Zensical a full documentation theme, with a search index and a menu of all pages.
 - This plugin also minifies the HTML and writes sitemaps, which the others were not asked to.
