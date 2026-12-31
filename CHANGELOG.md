@@ -10,6 +10,11 @@ All notable changes to this project are documented in this file. Format loosely 
 ### Removed
 - Dependencies `html-minifier-terser` and `glob`. The undocumented `cssPattern`, `jsPattern` and `imagePattern` options of `AssetProcessor` (`vite-ssr-i18n-basic/utils/asset-processor`) went with `glob`; the plugin never set them (#34, #35).
 
+### Fixed
+- The dev and preview servers serve files with the type of their extension, and non-HTML files as bytes: webmanifests and PDFs under `/<locale>/` no longer come back as `text/html`, nor fonts and webp under `/assets/` as `text/plain` (#25, #26).
+- `/` is no longer a 500 for a single locale on a prefixed `basePath`, a query string no longer defeats route matching in dev, and the files of locales such as `pt-BR` are served (#26).
+- `linkRewrite: "safety-net"` resolves relative `href`/`src` against the page's folder under its locale's `basePath`, instead of `/<locale>/`. Links and images on nested pages, and on sites with an empty or custom `basePath`, no longer break (#24).
+
 ### Security
 - `npm audit` reports no advisories, in production or development dependencies (#12, #34, #35).
 
