@@ -350,6 +350,18 @@ Encoded images and parsed Markdown are kept in Vite's [`cacheDir`](https://vite.
 
 Deleting the folder is always safe. Markdown is not cached when `markdown.extensions` is set, since an extension can depend on anything.
 
+## Building without Vite
+
+```json
+"build": "vite-ssr-i18n-basic build"
+```
+
+Starting Vite takes about 0.1 s, and in a production build of this plugin it has nothing to do. This command writes the same files as `vite build` without it: 2,000 pages in 0.35 s instead of 0.46 s, or 0.11 s instead of 0.21 s when nothing changed and [`incremental`](#incremental-builds) is on. `vite` and `vite preview` stay as they are.
+
+If the site does need Vite, such as for another plugin that takes part in the build, the command runs `vite build` and says why. It also does before Node 22.15.
+
+A site with scripts in `src/assets/js` gains less, as they go through Vite's minifier.
+
 ## Incremental builds
 
 With `incremental: true`, a production build leaves a page alone when its source and everything templates can use are the same as in the previous build: layouts, partials, translations, routes, assets, public files, `vite.config.js` and what it imports. It needs the previous `dist` and `cacheDir`; without them, every page is rendered.
