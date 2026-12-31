@@ -17,7 +17,15 @@
  * - root-redirect-generator.js: root index.html with language detection
  */
 
-import { resolve, join, dirname, basename, extname, sep } from "path";
+import {
+  resolve,
+  relative,
+  join,
+  dirname,
+  basename,
+  extname,
+  sep,
+} from "path";
 import {
   readFileSync,
   writeFileSync,
@@ -29,7 +37,6 @@ import {
 } from "fs";
 import { glob } from "glob";
 import { Eta } from "eta";
-import chokidar from "chokidar";
 
 // Import refactored modules
 import {
@@ -405,31 +412,39 @@ export function multiLocalePlugin(options = {}) {
     }
   }
 
-  // Setup file watcher for development with incremental rebuilds
-  function setupWatcher() {
-    const watchPaths = [
-      // Pages (Eta templates and Markdown), the images next to them, and
-      // Eta layouts/partials
-      `${pagesDir}/**/*.{eta,md}`,
-      `${pagesDir}/${PAGE_ASSET_GLOB}`,
-      `${layoutsDir}/**/*.eta`,
-      `${partialsDir}/**/*.eta`,
-      // Data files
-      `${dataDir}/**/*.json`,
-      // CSS files
-      `${srcDir}/assets/css/**/*.css`,
-      // JS files
-      `${srcDir}/assets/js/**/*.js`,
-      // Asset files that might affect the build
-      `${srcDir}/assets/**/*`,
-    ];
+  const isInside = (dir, file) => resolve(file).startsWith(resolve(dir) + sep);
 
-    const watcher = chokidar.watch(watchPaths, {
-      persistent: true,
-      ignoreInitial: true,
-    });
+  // Whether a file feeds the site: pages (and the images next to them),
+  // layouts, partials, locale data and assets.
+  function isSource(file) {
+    const ext = extname(file).toLowerCase();
+    const isImage = OPTIMIZABLE_IMAGE_EXTENSIONS.includes(ext);
+    return (
+      (isInside(pagesDir, file) &&
+        (ext === ".eta" || ext === ".md" || isImage)) ||
+      (isInside(layoutsDir, file) && ext === ".eta") ||
+      (isInside(partialsDir, file) && ext === ".eta") ||
+      (isInside(dataDir, file) && ext === ".json") ||
+      isInside(`${srcDir}/assets`, file)
+    );
+  }
 
-    watcher.on("change", async (path) => {
+  // Incremental rebuilds in development, on Vite's own file watcher. It
+  // already watches the root; the directories may be configured outside it.
+  function setupWatcher({ watcher }) {
+    watcher.add(
+      [pagesDir, layoutsDir, partialsDir, dataDir, `${srcDir}/assets`].map(
+        (dir) => resolve(dir),
+      ),
+    );
+
+    // Vite reports absolute paths, for every file under its root
+    const onSource = (event, handler) =>
+      watcher.on(event, (file) => {
+        if (isSource(file)) handler(relative(process.cwd(), file));
+      });
+
+    onSource("change", async (path) => {
       if (!isStale(path)) return;
 
       console.log(`📝 File changed: ${path}`);
@@ -437,12 +452,11 @@ export function multiLocalePlugin(options = {}) {
       // Determine file type and appropriate action
       const ext = extname(path).toLowerCase();
       const isTemplate = ext === ".eta" || ext === ".md";
-      const isData = ext === ".json" && path.startsWith(dataDir);
+      const isData = ext === ".json" && isInside(dataDir, path);
       const isAsset =
         ext === ".css" ||
         ext === ".js" ||
-        path.startsWith(`${srcDir}/assets`) ||
-        path.startsWith("public/");
+        isInside(`${srcDir}/assets`, path);
 
       // For assets, reprocess them first
       if (isAsset) {
@@ -459,8 +473,8 @@ export function multiLocalePlugin(options = {}) {
         const routesConfig = loadRoutes(byBase);
 
         // If a page changed: rebuild that page for all locales
-        if (path.startsWith(pagesDir)) {
-          const rel = path.replace(`${pagesDir}/`, "");
+        if (isInside(pagesDir, path)) {
+          const rel = relative(pagesDir, path).replaceAll(sep, "/");
           const { key } = parsePageFile(rel, locales);
           await pageRenderer.rebuildBase(
             key,
@@ -481,7 +495,7 @@ export function multiLocalePlugin(options = {}) {
 
         // Regenerate all pages to pick up new asset hashes
         await generatePages();
-      } else if (path.startsWith(pagesDir)) {
+      } else if (isInside(pagesDir, path)) {
         // An image next to the pages: refresh its copies
         copyPageAssets(loadRoutes());
       }
@@ -492,7 +506,7 @@ export function multiLocalePlugin(options = {}) {
       }
     });
 
-    watcher.on("add", async (path) => {
+    onSource("add", async (path) => {
       console.log(`➕ File added: ${path}`);
 
       // Determine file type and appropriate action
@@ -500,8 +514,7 @@ export function multiLocalePlugin(options = {}) {
       const isAsset =
         ext === ".css" ||
         ext === ".js" ||
-        path.startsWith(`${srcDir}/assets`) ||
-        path.startsWith("public/");
+        isInside(`${srcDir}/assets`, path);
 
       // For assets, reprocess them first
       if (isAsset) {
@@ -518,7 +531,7 @@ export function multiLocalePlugin(options = {}) {
       }
     });
 
-    watcher.on("unlink", async (path) => {
+    onSource("unlink", async (path) => {
       console.log(`🗑️  File deleted: ${path}`);
 
       // Determine file type and appropriate action
@@ -526,8 +539,7 @@ export function multiLocalePlugin(options = {}) {
       const isAsset =
         ext === ".css" ||
         ext === ".js" ||
-        path.startsWith(`${srcDir}/assets`) ||
-        path.startsWith("public/");
+        isInside(`${srcDir}/assets`, path);
 
       // For assets, reprocess them to update references
       if (isAsset) {
@@ -543,8 +555,6 @@ export function multiLocalePlugin(options = {}) {
         server.ws.send({ type: "full-reload" });
       }
     });
-
-    return watcher;
   }
 
   // Locale routing and asset serving, shared by the dev and preview
@@ -754,11 +764,10 @@ export function multiLocalePlugin(options = {}) {
       })().catch(console.error);
 
       // Setup file watcher
-      const watcher = setupWatcher();
+      setupWatcher(devServer);
 
       // Cleanup on server close
       devServer.httpServer?.on("close", () => {
-        watcher.close();
         cleanupDevDirectory();
       });
 
