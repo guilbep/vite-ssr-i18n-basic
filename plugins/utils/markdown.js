@@ -1,12 +1,11 @@
-// markdown.js — render `.md` pages: frontmatter, optional Eta pass, marked,
-// then the layout. Pages render straight from source, so the dev watcher
+// markdown.js — render `.md` pages: frontmatter, optional Eta pass, marked
+// or md4w, then the layout. Pages render straight from source, so the dev watcher
 // on pagesDir reloads them like `.eta` pages.
 import { readFileSync } from "fs";
 import { createRequire } from "module";
-import { fileURLToPath } from "url";
-import { Marked } from "marked";
 import { contentKey, TextCache } from "./cache.js";
 import { highlightCode, highlighterVersion } from "./highlight.js";
+import { md4wVersion, renderMd4w } from "./md4w.js";
 
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
@@ -53,6 +52,43 @@ export function parseFrontmatter(source) {
   };
 }
 
+function createMarked({ headingId, highlight, link }, extensions) {
+  const { Marked } = require("marked"); // here: a site with another parser never loads it
+  const marked = new Marked({ gfm: true });
+  // Built-ins first: extensions registered after them take precedence.
+  marked.use({
+    renderer: {
+      heading({ tokens, depth }) {
+        const inner = this.parser.parseInline(tokens);
+        return `<h${depth} id="${headingId(inner)}">${inner}</h${depth}>\n`;
+      },
+      code({ text, lang }) {
+        const language = lang?.match(/^[\w+#.-]+/)?.[0];
+        // false: go on with the default renderer
+        return (highlight && language && highlight(text, language)) ?? false;
+      },
+    },
+  });
+  const rewriteLink = (token) => {
+    token.href = link(token.href);
+  };
+  marked.use(
+    extensions.length > 0
+      ? // Before any renderer: an extension may have its own for links
+        { walkTokens: (token) => token.type === "link" && rewriteLink(token) }
+      : {
+          renderer: {
+            link(token) {
+              rewriteLink(token);
+              return false; // go on with the default renderer
+            },
+          },
+        },
+  );
+  marked.use(...extensions);
+  return marked;
+}
+
 export class MarkdownRenderer {
   constructor(options = {}) {
     this.layout = options.layout || "/layouts/main";
@@ -66,49 +102,42 @@ export class MarkdownRenderer {
     // true for highlight.js, or a function (code, language) => HTML
     this.highlight = options.highlight ?? false;
     const highlight = this.highlight === true ? highlightCode : this.highlight;
+    const extensions = options.extensions || [];
+    this.parser = options.parser ?? "marked";
 
-    const ids = this.ids;
-    this.marked = new Marked({ gfm: true });
-    // Built-ins first: extensions registered after them take precedence.
-    this.marked.use({
-      renderer: {
-        heading({ tokens, depth }) {
-          const inner = this.parser.parseInline(tokens);
-          const base = slugify(inner) || "section";
-          let id = base;
-          for (let n = 1; ids.has(id); n++) id = `${base}-${n}`;
-          ids.add(id);
-          return `<h${depth} id="${id}">${inner}</h${depth}>\n`;
-        },
-        code({ text, lang }) {
-          const language = lang?.match(/^[\w+#.-]+/)?.[0];
-          const html = highlight && language ? highlight(text, language) : undefined;
-          if (html === undefined) return false; // go on with the default renderer
+    // What both parsers do our way
+    const hooks = {
+      headingId: (html) => {
+        const base = slugify(html) || "section";
+        let id = base;
+        for (let n = 1; this.ids.has(id); n++) id = `${base}-${n}`;
+        this.ids.add(id);
+        return id;
+      },
+      highlight:
+        highlight &&
+        ((code, language) => {
+          const html = highlight(code, language);
+          if (html === undefined) return undefined;
           if (html.startsWith("<pre")) return `${html}\n`; // a block of its own
           return `<pre><code class="hljs language-${language}">${html}\n</code></pre>\n`;
-        },
-      },
-    });
-    // `other.md#x` → `other.html#x`: pages are emitted as .html.
-    const rewriteLink = (token) => {
-      if (/^([a-z]+:|#|\/\/)/i.test(token.href)) return;
-      token.href = token.href.replace(/\.md(#|\?|$)/, ".html$1");
+        }),
+      // `other.md#x` → `other.html#x`: pages are emitted as .html.
+      link: (href) =>
+        /^([a-z]+:|#|\/\/)/i.test(href) ? href : href.replace(/\.md(#|\?|$)/, ".html$1"),
     };
-    const extensions = options.extensions || [];
-    this.marked.use(
-      extensions.length > 0
-        ? // Before any renderer: an extension may have its own for links
-          { walkTokens: (token) => token.type === "link" && rewriteLink(token) }
-        : {
-            renderer: {
-              link(token) {
-                rewriteLink(token);
-                return false; // go on with the default renderer
-              },
-            },
-          },
-    );
-    this.marked.use(...extensions);
+    if (this.parser === "md4w") {
+      if (extensions.length > 0) {
+        throw new Error('markdown.extensions are for marked: they do not work with parser: "md4w"');
+      }
+      md4wVersion(); // or a clear error, now
+      this.toHtml = (source) => renderMd4w(source, hooks);
+    } else if (this.parser === "marked") {
+      const marked = createMarked(hooks, extensions);
+      this.toHtml = (source) => marked.parse(source);
+    } else {
+      throw new Error(`markdown.parser: "${this.parser}" is not "marked" or "md4w"`);
+    }
     // These can read anything: no key would tell when they changed
     this.cacheable = extensions.length === 0 && typeof this.highlight !== "function";
   }
@@ -116,8 +145,11 @@ export class MarkdownRenderer {
   // Keep the HTML of each Markdown source from one build to the next
   openCache(file) {
     if (!this.cacheable) return;
-    const files = [fileURLToPath(import.meta.url), require.resolve("marked")];
-    const code = files.map((path) => readFileSync(path, "utf8"));
+    const own = ["./markdown.js", "./md4w.js"].map((name) => new URL(name, import.meta.url));
+    const code = own.map((url) => readFileSync(url, "utf8"));
+    code.push(
+      this.parser === "md4w" ? md4wVersion() : readFileSync(require.resolve("marked"), "utf8"),
+    );
     if (this.highlight) code.push(highlighterVersion());
     this.cache = new TextCache(file, contentKey(code.join("")));
   }
@@ -147,7 +179,7 @@ export class MarkdownRenderer {
 
   parse(source) {
     this.ids.clear();
-    return this.marked.parse(source);
+    return this.toHtml(source);
   }
 
   // Page HTML for one `.md` file. `data` is what `.eta` pages get; `eta`

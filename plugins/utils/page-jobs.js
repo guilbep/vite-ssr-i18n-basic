@@ -8,10 +8,10 @@ let renderer; // Of this thread. Loaded when needed: a build may have all its Ma
 
 export const JOBS = {
   // Markdown sources => their HTML
-  async parse({ sources, highlight }) {
+  async parse({ sources, highlight, parser }) {
     if (!renderer) {
       const { MarkdownRenderer } = await import("./markdown.js");
-      renderer = new MarkdownRenderer({ highlight });
+      renderer = new MarkdownRenderer({ highlight, parser });
     }
     return sources.map((source) => renderer.parse(source));
   },

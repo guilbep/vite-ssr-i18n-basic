@@ -68,7 +68,7 @@ const page = (title, body, en, fr, lang) =>
 // the site, `clean` what "first" removes, and `run` the build.
 const tools = {
   "vite-ssr-i18n-basic": {
-    npm: ["vite"],
+    npm: ["vite", "md4w"],
     pages: (i, l) => `src/pages/page-${i}${l === "fr" ? ".fr" : ""}.md`,
     files: {
       "src/layouts/main.eta": page(
@@ -87,7 +87,10 @@ const tools = {
 const id = "virtual:site";
 export default {
   plugins: [
-    createMultiLocalePlugin({ incremental: process.env.INCREMENTAL === "1" }),
+    createMultiLocalePlugin({
+      incremental: process.env.INCREMENTAL === "1",
+      markdown: { parser: process.env.PARSER },
+    }),
     { name: "entry", resolveId: (i) => (i === id ? i : null), load: (i) => (i === id ? "" : null) },
   ],
   publicDir: false,
@@ -333,6 +336,9 @@ const attempt = (label, name, env) => {
 };
 for (const name of names) {
   attempt(name, name);
-  if (name === "vite-ssr-i18n-basic") attempt(`${name}, incremental`, name, { INCREMENTAL: "1" });
+  if (name === "vite-ssr-i18n-basic") {
+    attempt(`${name}, md4w`, name, { PARSER: "md4w" });
+    attempt(`${name}, md4w, incremental`, name, { PARSER: "md4w", INCREMENTAL: "1" });
+  }
 }
 writeFileSync(join(root, "results.json"), JSON.stringify(results));

@@ -1,10 +1,6 @@
 // highlight.js: colours the code of Markdown pages while building, with the
 // highlight.js package if the site has installed it.
-import { createRequire } from "node:module";
-import { join } from "node:path";
-
-// From the site's folder: the package is the site's, not ours
-const requireFromSite = (name) => createRequire(join(process.cwd(), "package.json"))(name);
+import { requireFromSite } from "./site-packages.js";
 
 export function highlighterVersion() {
   try {

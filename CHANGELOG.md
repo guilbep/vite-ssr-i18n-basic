@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `markdown.parser: "md4w"` parses Markdown with [md4w](https://github.com/ije/md4w), if the site has installed it: large sites build much faster. See [A faster parser](./README.md#a-faster-parser).
+
 ## [3.6.0] – 2026-12-31
 
 ### Added
