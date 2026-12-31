@@ -407,8 +407,12 @@ export function multiLocalePlugin(options = {}) {
   // A page is rendered as soon as renderOne is called; what is awaited, a batch
   // at a time, is the writing of the files.
   async function renderPages(pages) {
+    const { markdown } = pageRenderer;
+    const source = (page) => join(pagesDir, page.relTemplate);
+    markdown.parseAhead(pages.map(source).filter((file) => file.endsWith(".md")));
     for (let i = 0; i < pages.length; i += WRITE_BATCH) {
       const batch = pages.slice(i, i + WRITE_BATCH);
+      await Promise.all(batch.map((page) => markdown.ready(source(page))));
       await Promise.all(batch.map((page) => pageRenderer.renderOne(page)));
     }
   }

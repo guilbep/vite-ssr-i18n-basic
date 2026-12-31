@@ -34,6 +34,16 @@ export class TextCache {
     }
   }
 
+  has(content) {
+    if (!this.saved) this.#load();
+    const key = contentKey(content);
+    return this.used.has(key) || this.saved.has(key);
+  }
+
+  set(content, value) {
+    this.used.set(contentKey(content), value);
+  }
+
   get(content, compute) {
     if (!this.saved) this.#load();
     const key = contentKey(content);
