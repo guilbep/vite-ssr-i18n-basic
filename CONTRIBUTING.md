@@ -211,6 +211,13 @@ npm run preview
 - [ ] HTML is minified in production
 - [ ] No JavaScript errors in console
 
+## 🚢 Releasing
+
+For maintainers:
+
+1. Merge a pull request that sets the version in `package.json` and `package-lock.json` (`npm version 3.5.0 --no-git-tag-version`) and gives it a section in `CHANGELOG.md`.
+2. On GitHub, open **Actions > Release** and click **Run workflow** on `main`. It tests, publishes to npm, and creates the tag and the GitHub release.
+
 ## 🎨 Style Guide
 
 ### Code Formatting

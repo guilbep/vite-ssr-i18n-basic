@@ -1,19 +1,30 @@
 name: Release
 
-# Push a tag like `v2.1.0` and this workflow will:
-#   1. Verify the tag matches the version in package.json
-#   2. Publish the package to npm (provenance + OIDC trusted publishing)
-#   3. Create a GitHub Release with the matching CHANGELOG section
+# Two ways to release the version in package.json:
+#   - the button: Actions > Release > Run workflow, on main
+#   - a tag: push `v2.1.0`
+#
+# Either way, this workflow will:
+#   1. Verify the version: it matches the tag, or for the button, it has none
+#   2. Run the tests
+#   3. Publish the package to npm (provenance + OIDC trusted publishing)
+#   4. Create a GitHub Release with the matching CHANGELOG section, and the
+#      tag if there is none yet
 #
 # Auth: this repo is registered as a Trusted Publisher on npm for this
 # package, so no NPM_TOKEN secret is needed. The npm CLI exchanges the
 # workflow's OIDC token for a short-lived publish credential. Requires
-# `id-token: write` permission (configured below).
+# `id-token: write` permission (configured below). npm knows this workflow by
+# its file name, so releasing has to stay in release.yml.
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - 'v*.*.*'
+
+# Never two releases at once
+concurrency: release
 
 permissions:
   contents: write
@@ -41,20 +52,32 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Verify package.json version matches tag
+      - name: Verify the version to release
         id: version
         run: |
           set -e
-          TAG="${GITHUB_REF#refs/tags/v}"
           PKG=$(node -p "require('./package.json').version")
-          if [ "$TAG" != "$PKG" ]; then
-            echo "::error::Tag v$TAG does not match package.json version $PKG"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF" != refs/heads/main ]; then
+              echo "::error::Releases are made from main, not from $GITHUB_REF_NAME"
+              exit 1
+            fi
+            if git rev-parse -q --verify "refs/tags/v$PKG" > /dev/null; then
+              echo "::error::v$PKG is already released: bump the version in package.json first"
+              exit 1
+            fi
+          elif [ "$GITHUB_REF_NAME" != "v$PKG" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $PKG"
+            exit 1
+          fi
+          if ! grep -qF "## [$PKG]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section for $PKG"
             exit 1
           fi
           echo "version=$PKG" >> "$GITHUB_OUTPUT"
 
-      - name: Build (sanity check)
-        run: npm run build
+      - name: Test
+        run: npm test
 
       - name: Extract CHANGELOG entry for this version
         id: changelog
@@ -69,11 +92,20 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Publish to npm (OIDC trusted publishing)
-        run: npm publish --provenance --access public
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # Lets a run that failed after this step be started again
+          if npm view "vite-ssr-i18n-basic@$VERSION" version 2> /dev/null | grep -qxF "$VERSION"; then
+            echo "$VERSION is already on npm"
+          else
+            npm publish --provenance --access public
+          fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
+          tag_name: v${{ steps.version.outputs.version }}
+          name: v${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
           body: ${{ steps.changelog.outputs.body }}
