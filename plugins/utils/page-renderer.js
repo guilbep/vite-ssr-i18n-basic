@@ -1,11 +1,10 @@
-import { mkdirSync, existsSync, statSync } from "fs";
+import { mkdirSync, statSync } from "fs";
 import { writeFile } from "fs/promises";
 import { join, dirname } from "path";
 import { minifyHtml } from "./minify-html.js";
 import {
   getRoute,
   getRoutePath,
-  getPageKey,
   getAllRoutePaths,
   makeTranslator,
   getLocalizedUrl,
@@ -28,7 +27,6 @@ export class PageRenderer {
     this.markdown = options.markdown; // MarkdownRenderer for .md pages
     this.isProduction = false;
     this.assetHashes = {};
-    this.fileMTime = new Map();
   }
 
   setProduction(isProduction) {
@@ -49,15 +47,6 @@ export class PageRenderer {
 
   setAssetHashes(assetHashes) {
     this.assetHashes = assetHashes;
-  }
-
-  // Check if file is stale for incremental rebuilds
-  isStale(file) {
-    if (!existsSync(file)) return false;
-    const m = statSync(file).mtimeMs;
-    const prev = this.fileMTime.get(file);
-    this.fileMTime.set(file, m);
-    return prev !== m;
   }
 
   // Navigation items of a locale: the routes that are not hidden. The same for
@@ -85,21 +74,9 @@ export class PageRenderer {
     return navigation;
   }
 
-  // Render one page for a specific locale. Returns the path of its file in
-  // the output directory, or undefined when the page has no route.
-  async renderOne({
-    relTemplate,
-    baseRel,
-    pageKey: key, // preferred over baseRel; set by the plugin's discovery
-    locale,
-    localeData,
-    routesConfig,
-    metaData,
-  }) {
-    const templateName = "pages/" + relTemplate;
-    const pageKey = key ?? getPageKey(baseRel);
-
-    // Get the route path for this page and locale
+  // Path of a page's file in the output directory, or undefined when the page
+  // has no route in this locale.
+  pageFile(pageKey, locale, routesConfig) {
     const routePath = getRoutePath(pageKey, locale, routesConfig);
     if (!routePath) {
       const message = `No route found for page key "${pageKey}" in locale "${locale}"`;
@@ -111,8 +88,28 @@ export class PageRenderer {
         );
       }
       console.warn(message);
-      return;
+      return undefined;
     }
+    let filePath = routePath.replace(/^\//, "").replace(/\/$/, "");
+    if (!filePath) filePath = "index";
+    // For index routes, place them in the locale directory structure
+    if (this.locales.includes(filePath)) filePath += "/index";
+    return filePath.endsWith(".html") ? filePath : `${filePath}.html`;
+  }
+
+  // Render one page for a specific locale and write it to `file`, from
+  // pageFile(). Returns `file`.
+  async renderOne({
+    relTemplate,
+    pageKey,
+    file: filePath,
+    locale,
+    localeData,
+    routesConfig,
+    metaData,
+  }) {
+    const templateName = "pages/" + relTemplate;
+    const routePath = getRoutePath(pageKey, locale, routesConfig);
 
     // Get route data to access theme color
     const currentRoute = getRoute(pageKey, routesConfig);
@@ -120,17 +117,6 @@ export class PageRenderer {
     const themeColor = currentRoute
       ? getRouteProperty(currentRoute, "themeColor", locale)
       : undefined;
-
-    // Convert route path to file path (remove leading slash, ensure .html extension)
-    let filePath = routePath.replace(/^\//, "").replace(/\/$/, "");
-    if (!filePath) filePath = "index";
-
-    // For index routes, place them in the locale directory structure
-    if (this.locales.includes(filePath)) {
-      filePath = filePath + "/index";
-    }
-
-    if (!filePath.endsWith(".html")) filePath += ".html";
 
     // Get all route paths for this page across locales for navigation
     const allRoutePaths = getAllRoutePaths(pageKey, routesConfig);
@@ -221,25 +207,5 @@ export class PageRenderer {
       console.error(`  ✗ Error rendering ${routePath}:`, err.message);
     }
     return filePath;
-  }
-
-  // Rebuild specific base page for incremental builds
-  async rebuildBase(base, localeData, routesConfig, metaData, byBaseMap) {
-    // `base` is the page key (no extension) the plugin's discovery uses.
-    const entry = byBaseMap.get(base);
-    if (entry) {
-      for (const locale of this.locales) {
-        const relTemplate = entry.variants[locale] || entry.default;
-        if (!relTemplate) continue;
-        await this.renderOne({
-          relTemplate,
-          pageKey: base,
-          locale,
-          localeData,
-          routesConfig,
-          metaData,
-        });
-      }
-    }
   }
 }

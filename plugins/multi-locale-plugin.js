@@ -152,9 +152,6 @@ export function multiLocalePlugin(options = {}) {
     minifyHtml,
   });
 
-  // Track file modification times for incremental rebuilds
-  const fileMTime = new Map();
-
   // Cleanup function for development
   function cleanupDevDirectory() {
     if (!isProduction && existsSync(devOutputDir)) {
@@ -307,15 +304,6 @@ export function multiLocalePlugin(options = {}) {
   notFoundGenerator.setEta(eta);
   notFoundGenerator.setGlobals(globals);
 
-  // Check if file is stale for incremental rebuilds
-  function isStale(file) {
-    if (!existsSync(file)) return false;
-    const m = statSync(file).mtimeMs;
-    const prev = fileMTime.get(file);
-    fileMTime.set(file, m);
-    return prev !== m;
-  }
-
   // Pages are .eta templates or .md files, with co-located locale variants:
   // page key => { default: "about.md", variants: { fr: "about.fr.md" } }.
   function discoverPages() {
@@ -400,7 +388,30 @@ export function multiLocalePlugin(options = {}) {
     writeFileSync(listFile, JSON.stringify(emitted));
   }
 
-  // Generate all pages for all locales
+  // A page is rendered as soon as renderOne is called; what is awaited, a batch
+  // at a time, is the writing of the files.
+  async function renderPages(pages) {
+    for (let i = 0; i < pages.length; i += WRITE_BATCH) {
+      const batch = pages.slice(i, i + WRITE_BATCH);
+      await Promise.all(batch.map((page) => pageRenderer.renderOne(page)));
+    }
+    pageRenderer.markdown.cache?.save();
+  }
+
+  // The dev server renders a page when it is asked for: starting, or editing a
+  // layout, then takes as long on a large site as on a small one.
+  let outdatedPages = new Map();
+  function refreshPage(file) {
+    return enqueue(async () => {
+      const page = outdatedPages.get(file);
+      if (!page) return;
+      outdatedPages.delete(file);
+      await pageRenderer.renderOne(page);
+    });
+  }
+
+  // Generate all pages for all locales. In development, only find out which
+  // there are.
   async function generatePages() {
     const localeData = loadLocaleData(locales, dataDir);
     const byBase = discoverPages();
@@ -415,37 +426,31 @@ export function multiLocalePlugin(options = {}) {
     pageRenderer.setAssetHashes(assetHashes);
     notFoundGenerator.setAssetHashes(assetHashes);
 
-    // Render pages. A page is rendered as soon as renderOne is called; what is
-    // awaited, a batch at a time, is the writing of the files.
-    const emitted = [];
-    let batch = [];
-    const flush = async () => {
-      emitted.push(...(await Promise.all(batch)).filter(Boolean));
-      batch = [];
-    };
+    // Every page, by the file it goes to
+    const pages = new Map();
     for (const [pageKey, entry] of byBase) {
       for (const locale of locales) {
         const relTemplate = entry.variants[locale] || entry.default; // fallback
         if (!relTemplate) continue; // no default: skip
-        batch.push(
-          pageRenderer.renderOne({
-            relTemplate,
-            pageKey,
-            locale,
-            localeData,
-            routesConfig,
-            metaData,
-          }),
-        );
+        const file = pageRenderer.pageFile(pageKey, locale, routesConfig);
+        if (!file) continue;
+        pages.set(file, {
+          relTemplate,
+          pageKey,
+          file,
+          locale,
+          localeData,
+          routesConfig,
+          metaData,
+        });
       }
-      if (batch.length >= WRITE_BATCH) await flush();
     }
-    await flush();
-    pageRenderer.markdown.cache?.save();
-    console.log(`  ✓ ${emitted.length} pages`);
+    if (isProduction) await renderPages([...pages.values()]);
+    else outdatedPages = pages;
+    console.log(`  ✓ ${pages.size} pages${isProduction ? "" : ", rendered when opened"}`);
 
     // Before the generators below, which may write to the same paths
-    removeStalePages(emitted);
+    removeStalePages([...pages.keys()]);
     copyPageAssets(routesConfig);
 
     if (emitRootRedirect) {
@@ -492,132 +497,61 @@ export function multiLocalePlugin(options = {}) {
     rebuilds = rebuilds.then(rebuild).catch((err) => {
       console.error(`  ✗ ${err.message}`);
     });
+    return rebuilds;
   }
 
   // Incremental rebuilds in development, on Vite's own file watcher. It
   // already watches the root; the directories may be configured outside it.
   function setupWatcher({ watcher }) {
+    // Vite reloads the browser when an .html file changes, which would be once
+    // more for every page opened
+    watcher.unwatch(resolve(devOutputDir));
     watcher.add(
       [pagesDir, layoutsDir, partialsDir, dataDir, `${srcDir}/assets`].map((dir) => resolve(dir)),
     );
 
-    // Vite reports absolute paths, for every file under its root
-    const onSource = (event, handler) =>
-      watcher.on(event, (file) => {
-        if (isSource(file)) {
-          enqueue(() => handler(relative(process.cwd(), file)));
-        }
-      });
-
-    // Routes decide where every page goes. A file that is invalid while being
-    // edited keeps the last pages.
+    // Routes decide where every page goes
     const routesFile = resolve("routes.config.json");
     watcher.add(routesFile);
-    watcher.on("change", (file) => {
-      if (resolve(file) !== routesFile) return;
-      enqueue(async () => {
-        console.log("📝 Routes changed: routes.config.json");
-        await generatePages();
-        server.ws.send({ type: "full-reload" });
+
+    // Changes that come together, such as switching to another branch, make
+    // one rebuild.
+    let changes = new Map();
+    const rebuild = async () => {
+      const files = [...changes.keys()];
+      for (const [file, label] of changes)
+        console.log(`${label}: ${relative(process.cwd(), file)}`);
+      changes = new Map();
+      if (files.some((file) => isInside(`${srcDir}/assets`, file))) {
+        await assetProcessor.processAssets();
+      }
+      await generatePages();
+      server.ws.send({ type: "full-reload" });
+    };
+    const changed = (file, label) => {
+      if (changes.size === 0) enqueue(rebuild);
+      changes.set(file, label);
+    };
+
+    const version = (file) => {
+      const stats = statSync(file, { throwIfNoEntry: false });
+      return stats && `${stats.mtimeMs} ${stats.size}`;
+    };
+    const onChange = (event, label) =>
+      // Vite reports absolute paths, for every file under its root
+      watcher.on(event, (file) => {
+        if (!isSource(file) && resolve(file) !== routesFile) return;
+        const before = version(file);
+        changed(file, label);
+        // The file may still be being written, and the watcher ignores what
+        // happens to it in the next 50 ms: look again after that.
+        setTimeout(() => {
+          if (version(file) !== before) changed(file, label);
+        }, 60).unref();
       });
-    });
-
-    onSource("change", async (path) => {
-      if (!isStale(path)) return;
-
-      console.log(`📝 File changed: ${path}`);
-
-      // Determine file type and appropriate action
-      const ext = extname(path).toLowerCase();
-      const isTemplate = ext === ".eta" || ext === ".md";
-      const isData = ext === ".json" && isInside(dataDir, path);
-      const isAsset = ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
-
-      // For assets, reprocess them first
-      if (isAsset) {
-        console.log(`🎨 Reprocessing assets due to ${ext} file change...`);
-        await assetProcessor.processAssets();
-      }
-
-      const localeData = loadLocaleData(locales, dataDir);
-      const metaData = loadMetaData(dataDir);
-
-      // For templates and data files, handle page rebuilding
-      if (isTemplate || isData) {
-        const byBase = discoverPages();
-        const routesConfig = loadRoutes(byBase);
-
-        // If a page changed: rebuild that page for all locales
-        if (isInside(pagesDir, path)) {
-          const rel = relative(pagesDir, path).replaceAll(sep, "/");
-          const { key } = parsePageFile(rel, locales);
-          await pageRenderer.rebuildBase(key, localeData, routesConfig, metaData, byBase);
-        } else {
-          // layout/partials/data: rebuild all pages
-          await generatePages();
-        }
-      } else if (isAsset) {
-        // For assets, we need to update asset hashes and regenerate pages with new hashes
-        const assetHashes = assetProcessor.getAssetHashes();
-        pageRenderer.setAssetHashes(assetHashes);
-        notFoundGenerator.setAssetHashes(assetHashes);
-
-        // Regenerate all pages to pick up new asset hashes
-        await generatePages();
-      } else if (isInside(pagesDir, path)) {
-        // An image next to the pages: refresh its copies
-        copyPageAssets(loadRoutes());
-      }
-
-      // Trigger HMR if in dev mode
-      if (server) {
-        server.ws.send({ type: "full-reload" });
-      }
-    });
-
-    onSource("add", async (path) => {
-      console.log(`➕ File added: ${path}`);
-
-      // Determine file type and appropriate action
-      const ext = extname(path).toLowerCase();
-      const isAsset = ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
-
-      // For assets, reprocess them first
-      if (isAsset) {
-        console.log(`🎨 Processing new asset: ${ext} file...`);
-        await assetProcessor.processAssets();
-      }
-
-      // Always regenerate pages when files are added to ensure proper integration
-      await generatePages();
-
-      // Trigger HMR if in dev mode
-      if (server) {
-        server.ws.send({ type: "full-reload" });
-      }
-    });
-
-    onSource("unlink", async (path) => {
-      console.log(`🗑️  File deleted: ${path}`);
-
-      // Determine file type and appropriate action
-      const ext = extname(path).toLowerCase();
-      const isAsset = ext === ".css" || ext === ".js" || isInside(`${srcDir}/assets`, path);
-
-      // For assets, reprocess them to update references
-      if (isAsset) {
-        console.log(`🎨 Reprocessing assets after deletion of ${ext} file...`);
-        await assetProcessor.processAssets();
-      }
-
-      // Always regenerate pages when files are deleted to ensure cleanup
-      await generatePages();
-
-      // Trigger HMR if in dev mode
-      if (server) {
-        server.ws.send({ type: "full-reload" });
-      }
-    });
+    onChange("change", "📝 File changed");
+    onChange("add", "➕ File added");
+    onChange("unlink", "🗑️  File deleted");
   }
 
   // A request path mapped to an existing file inside the output dir; null
@@ -649,7 +583,12 @@ export function multiLocalePlugin(options = {}) {
   // Locale routing and asset serving, shared by the dev and preview
   // servers so a routing change cannot miss one of them.
   function routeMiddleware(req, res, next) {
+    serve(req, res, next).catch(next);
+  }
+
+  async function serve(req, res, next) {
     const urlPath = req.url.split("?")[0];
+    await rebuilds; // one may be under way: answer with its result
 
     // Serve shared assets from /assets/ - prevent locale prefixing
     if (urlPath.startsWith("/assets/")) {
@@ -671,6 +610,7 @@ export function multiLocalePlugin(options = {}) {
     // The root redirect, or a page routed to /. A single locale on a
     // prefixed basePath has neither: the request falls through.
     if (urlPath === "/" || urlPath === "/index.html") {
+      await refreshPage("index.html");
       const file = outputFile("/index.html");
       if (file) return sendFile(res, file);
     }
@@ -688,12 +628,8 @@ export function multiLocalePlugin(options = {}) {
         const routePath = getRoutePath(route.key, locale, routesConfig);
         if (!routePath || bare(routePath) !== bare(urlPath)) continue;
 
-        // Convert route path to file path using same logic as renderOne
-        let filePath = routePath.replace(/^\//, "").replace(/\/$/, "");
-        if (!filePath) filePath = "index";
-        if (locales.includes(filePath)) filePath += "/index";
-        if (!filePath.endsWith(".html")) filePath += ".html";
-
+        const filePath = pageRenderer.pageFile(route.key, locale, routesConfig);
+        await refreshPage(filePath);
         const fullPath = join(currentOutputDir, filePath);
         if (existsSync(fullPath)) return sendFile(res, fullPath);
       }

@@ -1,4 +1,6 @@
 import { test } from "node:test";
+import { closeSync, openSync, writeSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { request } from "node:http";
 import { createSite, until } from "./helpers.js";
@@ -57,33 +59,44 @@ for (const mode of ["dev", "preview"]) {
 test("the dev server rebuilds when a source changes", async (t) => {
   const site = createSite(t, "single-locale");
   const { url, log } = await site.serve("dev", "/de/");
-  const page = (file, text) => () =>
-    site.exists(`.tmp/de/${file}`) && site.read(`.tmp/de/${file}`).includes(text);
+  // Pages are rendered when they are asked for
+  const page = (path, text) => async () => {
+    const res = await fetch(`${url}/de/${path}`);
+    return res.ok && (await res.text()).includes(text);
+  };
+  const gone = (path) => async () => (await fetch(`${url}/de/${path}`)).status === 404;
 
   assert.equal((await fetch(`${url}/`)).status, 404); // no page at /, no 500
+  assert.ok(site.exists(".tmp/de/index.html"), "the page serve() asked for");
+  assert.ok(!site.exists(".tmp/de/guide.html"), "a page nobody asked for");
 
   // The watcher may still be on its first scan: repeat the first edit
   await until("the watcher", () => {
     site.write("src/pages/index.eta", `<h1>Edited</h1><!-- ${Date.now()} -->`);
-    return page("index.html", "Edited")();
+    return page("", "Edited")();
   });
 
   site.edit("src/partials/footer.eta", "fixture", "edited partial");
-  await until("a partial", page("guide.html", "edited partial"));
+  await until("a partial", page("guide", "edited partial"));
   site.edit("src/data/de.json", "Hallo", "Servus");
-  await until("locale data", page("more.html", "Servus"));
+  await until("locale data", page("more", "Servus"));
+  const slow = openSync(site.path("src/data/de.json"), "w");
+  await sleep(20); // the watcher sees an empty file first
+  writeSync(slow, '{ "greeting": "Moin" }');
+  closeSync(slow);
+  await until("a file written slowly", page("more", "Moin"));
   site.write("src/pages/img/dot.svg", "<svg><!-- edited --></svg>");
   await until("a page image", page("img/dot.svg", "edited"));
   site.write("src/assets/css/new.css", "body { color: red }");
   await until("a new stylesheet", () => site.exists(".tmp/assets/styles/new.css"));
   site.write("src/pages/added.md", "# Added");
-  await until("a new page", page("added.html", "Added"));
+  await until("a new page", page("added", "Added"));
   // The rebuild for the stylesheet may have picked the page up already. A file
   // deleted before the watcher has seen it exist is not reported as deleted.
-  await until("its event", () => log().includes("File added: src/pages/added.md"));
+  await until("its event", () => /File added: .*added\.md/.test(log()));
   site.remove("src/pages/added.md");
-  await until("a deleted page", () => !site.exists(".tmp/de/added.html"));
+  await until("a deleted page", gone("added.html"));
   site.edit("routes.config.json", '"path": "/"', '"path": "/start"');
-  await until("a new route", page("start.html", "Edited"));
-  await until("its old path", () => !site.exists(".tmp/de/index.html"));
+  await until("a new route", page("start", "Edited"));
+  await until("its old path", gone(""));
 });
