@@ -94,7 +94,7 @@ export class MarkdownRenderer {
     this.layout = options.layout || "/layouts/main";
     this.eta = options.eta ?? false; // run Eta over the source first
     this.etaPass = options.etaPass; // Eta instance for that pass
-    this.ids = new Set(); // heading ids already used on the current page
+    this.ids = new Map(); // heading ids used on the current page => the last number after them
     this.cache = null; // TextCache of a production build
     this.ahead = new Map(); // file => what readAhead() read
     this.page = {}; // last file read, and what was parsed from it
@@ -110,8 +110,11 @@ export class MarkdownRenderer {
       headingId: (html) => {
         const base = slugify(html) || "section";
         let id = base;
-        for (let n = 1; this.ids.has(id); n++) id = `${base}-${n}`;
-        this.ids.add(id);
+        // From where the last one stopped: a page may have thousands alike
+        let n = this.ids.get(base) ?? 0;
+        while (this.ids.has(id)) id = `${base}-${++n}`;
+        this.ids.set(base, n);
+        if (id !== base) this.ids.set(id, 0);
         return id;
       },
       highlight:

@@ -147,3 +147,21 @@ test("code is highlighted when asked for", () => {
   assert.equal(html({ highlight }, "```b\nx\n```"), '<pre class="mine">x</pre>\n');
   assert.equal(html({ highlight }, "```c\nx\n```"), html({}, "```c\nx\n```"));
 });
+
+test("heading ids are unique, also when a page has thousands alike", () => {
+  const ids = (source) =>
+    [...new MarkdownRenderer().parse(source).matchAll(/ id="([^"]*)"/g)].map((match) => match[1]);
+  assert.deepEqual(ids("# a\n# a-1\n# a\n# a\n# a-1\n# a-1-1\n# !\n# ?"), [
+    "a",
+    "a-1",
+    "a-2",
+    "a-3",
+    "a-1-1",
+    "a-1-1-1",
+    "section",
+    "section-1",
+  ]);
+  const start = performance.now();
+  assert.equal(new Set(ids("# x\n".repeat(20_000))).size, 20_000);
+  assert.ok(performance.now() - start < 5_000, "took too long"); // was over 10 s
+});
