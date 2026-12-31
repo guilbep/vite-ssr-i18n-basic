@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. Format loosely 
 
 ## [Unreleased]
 
+### Breaking
+
+- `sharp` is no longer installed with the plugin. **If your site has images in `src/assets/images`, run `npm install --save-dev sharp`** to keep them optimised and to keep their WebP versions. Installing the plugin without it takes 4 MB instead of 33 MB.
+
 ### Added
 
 - `incremental: true` makes a production build skip the pages whose source, layouts, translations, routes and assets are the same as when it last wrote them: 2,000 unchanged pages take 0.3 s. Off by default: a template that shows the date, or reads files on its own, would keep its old output.

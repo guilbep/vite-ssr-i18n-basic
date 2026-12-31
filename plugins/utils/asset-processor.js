@@ -32,6 +32,9 @@ export const OPTIMIZABLE_IMAGE_EXTENSIONS = [
 // Image file extensions that can be converted to WebP
 const WEBP_CONVERTIBLE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".avif"];
 
+// Image file extensions that are recompressed
+const ENCODED_EXTENSIONS = [...WEBP_CONVERTIBLE_EXTENSIONS, ".webp"];
+
 /**
  * AssetProcessor - Processes the files under <srcDir>/assets
  * - Images are encoded in parallel, and kept between builds in Vite's cache
@@ -89,7 +92,7 @@ export class AssetProcessor {
 
   // Requires: import { parse } from "path" (or node:path)
   // import { parse } from "node:path"
-  #imageOutputsFor(fileName, hash, ext, imgDir, publicImgDir = "/assets/images") {
+  #imageOutputsFor(fileName, hash, ext, imgDir, publicImgDir, withWebp) {
     const { name } = parse(fileName);
     const extLower = ext.toLowerCase();
 
@@ -104,7 +107,7 @@ export class AssetProcessor {
 
     // Optional webp sibling (for png/jpg/jpeg/avif)
     let webpPhysical = null;
-    if (WEBP_CONVERTIBLE_EXTENSIONS.includes(extLower)) {
+    if (withWebp && WEBP_CONVERTIBLE_EXTENSIONS.includes(extLower)) {
       const webpLogical = `${publicImgDir}/${name}.webp`;
       webpPhysical = this.isProduction ? `${publicImgDir}/${name}.${hash}.webp` : webpLogical;
 
@@ -232,13 +235,28 @@ export class AssetProcessor {
   }
 
   // ---------- Images ----------
+  // sharp is up to the site to install: undefined, with a warning, when it isn't
+  async loadSharp(imageCount) {
+    try {
+      return (await import("sharp")).default;
+    } catch (error) {
+      const reason =
+        error.code === "ERR_MODULE_NOT_FOUND"
+          ? "sharp is not installed: run `npm install --save-dev sharp`"
+          : `sharp does not load: ${error.message}`;
+      console.warn(
+        `⚠️  ${imageCount} image(s) shipped as they are, without a WebP version. ${reason}`,
+      );
+      return undefined;
+    }
+  }
+
   // The files made from an image: the image itself, recompressed, and a WebP
   // version for the formats that get one. Encoding takes from 0.1 to several
   // seconds, so the results are kept in imageCacheDir.
-  async optimizeImage(content, ext) {
-    if (ext === ".svg" || ext === ".gif") return { main: content };
+  async optimizeImage(content, ext, sharp) {
+    if (!sharp || !ENCODED_EXTENSIONS.includes(ext)) return { main: content };
 
-    const { default: sharp } = await import("sharp");
     const encoders = {
       ".png": (image) => image.png({ quality: 85, compressionLevel: 9, effort: 7 }),
       ".avif": (image) => image.avif({ quality: 75, effort: 6 }),
@@ -496,6 +514,12 @@ export class AssetProcessor {
       return;
     }
 
+    const encoded = imageFiles.filter((file) => ENCODED_EXTENSIONS.includes(extname(file)));
+    const sharp =
+      this.isProduction && encoded.length > 0 ? await this.loadSharp(encoded.length) : undefined;
+    // In development, the manifest lists the WebP version that a build makes
+    const withWebp = !this.isProduction || Boolean(sharp);
+
     const jobs = [];
     for (const imagePath of imageFiles) {
       if (!existsSync(imagePath)) continue;
@@ -515,7 +539,7 @@ export class AssetProcessor {
       if (fileName === "logo.svg") this.assetHashes.imgHash = hash;
 
       const publicImgDir = "/assets/images"; // public URL base
-      const outputs = this.#imageOutputsFor(fileName, hash, ext, imgDir, publicImgDir);
+      const outputs = this.#imageOutputsFor(fileName, hash, ext, imgDir, publicImgDir, withWebp);
 
       if (!this.isProduction) {
         const needCopy =
@@ -535,7 +559,7 @@ export class AssetProcessor {
         let files = { main: content };
         let result = "copied";
         try {
-          files = await this.optimizeImage(content, ext);
+          files = await this.optimizeImage(content, ext, sharp);
           if (files.main !== content) {
             const change = (files.main.length / content.length - 1) * 100;
             result = `${content.length}B → ${files.main.length}B, ${change.toFixed(1)}%`;

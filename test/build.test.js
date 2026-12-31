@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { AssetProcessor } from "../plugins/utils/asset-processor.js";
 import { createSite } from "./helpers.js";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
@@ -247,6 +248,22 @@ test("an incremental build renders what changed, and nothing else", async (t) =>
     assert.equal(await rendered(), 0, `after ${what}`);
   }
   has(site.read("dist/fr/one.html"), 'href="/logo.png"');
+});
+
+test("without sharp, images are shipped as they are", async (t) => {
+  const site = createSite(t, "demo");
+  site.write("src/assets/images/a.png", "image");
+  const assets = new AssetProcessor({
+    srcDir: site.path("src"),
+    outputDir: site.path("dist"),
+    copyPublic: false,
+  });
+  assets.setProduction(true);
+  assets.loadSharp = async () => undefined;
+  await assets.processAssets();
+  const manifest = assets.getManifest();
+  assert.equal(site.read(`dist${manifest["/assets/images/a.png"]}`), "image");
+  assert.ok(!("/assets/images/a.webp" in manifest), "no link to a file that does not exist");
 });
 
 test("a page with empty frontmatter builds", async (t) => {

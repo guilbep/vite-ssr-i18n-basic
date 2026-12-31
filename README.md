@@ -8,7 +8,7 @@ A Vite plugin that turns [Eta](https://eta.js.org/) templates + locale JSON file
 - **i18n without repeating templates:** write a page once, get it in every locale.
 - **Markdown inside your templates:** `.md` files render straight into an Eta layout.
 - **Fast:** 1,000 Markdown files in two locales (2,000 pages) build in 1.6 s, where Eleventy 3.2 takes 2.2 s on the same content and machine. Time it on yours with `npm run bench`.
-- **Few dependencies:** `eta`, `marked` and `yaml`, none of which has dependencies of its own, plus `sharp` if you want image optimisation.
+- **Few dependencies:** `eta`, `marked` and `yaml`, none of which has dependencies of its own, plus `sharp` if you install it to optimise images.
 
 Designed to be light: the [demo site](./src) ships under 8 KB total transfer per locale.
 
@@ -251,7 +251,7 @@ Leave it off if a template's output depends on something else, such as the curre
 
 - **CSS**: `@import` resolved + concatenated, minified in prod, hashed.
 - **JS**: minified in prod, hashed. Exposed to templates via `<name>Hash` keys in `assetHashes`.
-- **Images** (`png/jpg/jpeg/webp/avif/svg/gif`): in prod, optimized via [sharp](https://sharp.pixelplumbing.com/) (`sharp` is an `optionalDependency` — install if you need image processing) and given a WebP sibling. Encoded in parallel, and kept between builds.
+- **Images** (`png/jpg/jpeg/webp/avif/svg/gif`): in prod, optimized via [sharp](https://sharp.pixelplumbing.com/) and given a WebP sibling, once you install it: `npm install --save-dev sharp`. Without it, they are copied as they are and the build says so. Encoded in parallel, and kept between builds.
 
 The mapping logical → physical is exposed as the `manifest` helper.
 

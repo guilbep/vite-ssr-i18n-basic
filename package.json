@@ -56,19 +56,23 @@
     "node": ">=22.12"
   },
   "peerDependencies": {
-    "vite": ">=5.0.0"
+    "vite": ">=5.0.0",
+    "sharp": ">=0.33"
   },
   "dependencies": {
     "eta": "^4.6.1",
     "marked": "^18.4.4",
     "yaml": "^2.9.1"
   },
-  "optionalDependencies": {
-    "sharp": "^0.35.5"
-  },
   "devDependencies": {
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
+    "sharp": "^0.35.5",
     "vite": "^8.4.5"
+  },
+  "peerDependenciesMeta": {
+    "sharp": {
+      "optional": true
+    }
   }
 }
