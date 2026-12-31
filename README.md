@@ -5,6 +5,11 @@
 
 A Vite plugin that turns [Eta](https://eta.js.org/) templates + locale JSON files into a multi-locale static site. Generates one HTML file per page per locale, plus per-locale sitemaps, 404 pages, and webmanifests. Processes CSS/JS/images with cache-busting hashes and optional WebP conversion.
 
+- **i18n without repeating templates:** write a page once, get it in every locale.
+- **Markdown inside your templates:** `.md` files render straight into an Eta layout.
+- **Fast:** 1,000 Markdown files in two locales (2,000 pages) build in 1.6 s, where Eleventy 3.2 takes 2.2 s on the same content and machine. Time it on yours with `npm run bench`.
+- **Few dependencies:** `eta`, `marked` and `js-yaml`, plus `sharp` if you want image optimisation.
+
 Designed to be light: the [demo site](./src) ships under 8 KB total transfer per locale.
 
 > **Renamed in 3.0.0**: previously published as `vite-ssr-nunjucks-i18n-basic` (Nunjucks-backed). The 3.x line replaces the templating engine with Eta — see [CHANGELOG](./CHANGELOG.md) for the migration guide.

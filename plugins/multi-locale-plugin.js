@@ -44,6 +44,7 @@ import {
   loadLocaleData,
   loadMetaData,
   getRoutePath,
+  generateHash,
 } from "./utils/locale-utils.js";
 
 // Pages written at the same time
@@ -368,17 +369,18 @@ export function multiLocalePlugin(options = {}) {
   // the list lives in Vite's cache directory, not in the deployed output.
   function removeStalePages(emitted) {
     if (!cacheDir) return;
-    const listFile = join(cacheDir, "multi-locale-pages.json");
     const root = resolve(currentOutputDir);
-    let lists = {};
+    // One list per output directory: sites may share a cache directory
+    const listFile = join(cacheDir, `multi-locale-pages-${generateHash(root)}.json`);
+    let previous = [];
     try {
-      lists = JSON.parse(readFileSync(listFile, "utf8"));
+      previous = JSON.parse(readFileSync(listFile, "utf8"));
     } catch {
       // First run, or the cache was cleared: nothing to compare with
     }
     // Some file systems ignore case: About.html may be the new about.html
     const current = new Set(emitted.map((file) => file.toLowerCase()));
-    for (const file of lists[root] ?? []) {
+    for (const file of previous) {
       const path = resolve(root, file);
       if (
         current.has(file.toLowerCase()) ||
@@ -391,7 +393,7 @@ export function multiLocalePlugin(options = {}) {
       console.log(`  🗑️  ${file} (page no longer exists)`);
     }
     mkdirSync(cacheDir, { recursive: true });
-    writeFileSync(listFile, JSON.stringify({ ...lists, [root]: emitted }));
+    writeFileSync(listFile, JSON.stringify(emitted));
   }
 
   // Generate all pages for all locales
@@ -477,6 +479,16 @@ export function multiLocalePlugin(options = {}) {
     );
   }
 
+  // Rebuilds run one at a time, in order: if two overlapped, the older one
+  // could write its pages last. A failed one, such as on a JSON file that is
+  // invalid while being edited, keeps the last pages and the server running.
+  let rebuilds = Promise.resolve();
+  function enqueue(rebuild) {
+    rebuilds = rebuilds.then(rebuild).catch((err) => {
+      console.error(`  ✗ ${err.message}`);
+    });
+  }
+
   // Incremental rebuilds in development, on Vite's own file watcher. It
   // already watches the root; the directories may be configured outside it.
   function setupWatcher({ watcher }) {
@@ -487,22 +499,22 @@ export function multiLocalePlugin(options = {}) {
     // Vite reports absolute paths, for every file under its root
     const onSource = (event, handler) =>
       watcher.on(event, (file) => {
-        if (isSource(file)) handler(relative(process.cwd(), file));
+        if (isSource(file)) {
+          enqueue(() => handler(relative(process.cwd(), file)));
+        }
       });
 
     // Routes decide where every page goes. A file that is invalid while being
     // edited keeps the last pages.
     const routesFile = resolve("routes.config.json");
     watcher.add(routesFile);
-    watcher.on("change", async (file) => {
+    watcher.on("change", (file) => {
       if (resolve(file) !== routesFile) return;
-      console.log("📝 Routes changed: routes.config.json");
-      try {
+      enqueue(async () => {
+        console.log("📝 Routes changed: routes.config.json");
         await generatePages();
         server.ws.send({ type: "full-reload" });
-      } catch (err) {
-        console.error(`  ✗ ${err.message}`);
-      }
+      });
     });
 
     onSource("change", async (path) => {
@@ -745,10 +757,10 @@ export function multiLocalePlugin(options = {}) {
       }
 
       // Generate initial pages and assets (async)
-      (async () => {
+      enqueue(async () => {
         await assetProcessor.processAssets();
         await generatePages();
-      })().catch(console.error);
+      });
 
       // Setup file watcher
       setupWatcher(devServer);

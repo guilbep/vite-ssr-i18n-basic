@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.4.0] – 2026-12-31
 
 ### Changed
 - The dev server rebuilds on Vite's own file watcher (`server.watch` options apply) instead of a second one; the `chokidar` dependency is gone (#29).
@@ -23,6 +23,7 @@ All notable changes to this project are documented in this file. Format loosely 
 - Locales such as `pt-BR` work throughout: `about.pt-BR.eta` is a variant of `about`, `getLocalizedUrl` recognises the locale, and the root redirect matches the browser language to it (#40).
 - `getLocalizedUrl` turns a path into the route of the same page in the other locale (`/en/about` → `/fr/a-propos`), so `hreflang` links on pages with localized paths are no longer dead.
 - The dev server regenerates pages when `routes.config.json` changes (#39).
+- Dev rebuilds run one at a time, and one that fails logs the error instead of stopping the server.
 - Root-relative links to files in `public/` (`/logo.png`) no longer get the locale prefix (#36).
 
 ### Security
