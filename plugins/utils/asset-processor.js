@@ -237,7 +237,7 @@ export class AssetProcessor {
   }
 
   // ---------- Images ----------
-  // sharp is up to the site to install: undefined, with a warning, when it isn't
+  // sharp is an optional dependency: undefined, with a warning, when it is missing
   async loadSharp(imageCount) {
     try {
       return (await import("sharp")).default;

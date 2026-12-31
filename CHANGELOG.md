@@ -7,7 +7,10 @@ All notable changes to this project are documented in this file. Format loosely 
 ### Breaking
 
 - Markdown is parsed with [md4w](https://github.com/ije/md4w), which was an option in 3.7.0: large sites build much faster. `marked` is no longer installed with the plugin. **If your site uses `markdown.extensions`, run `npm install -D marked`**, and nothing changes for it. Other pages look the same, except that `a~~b~~c` inside a word stays as written. Task lists get classes. `markdown.parser: "marked"` goes back.
-- `sharp` is no longer installed with the plugin. **If your site has images in `src/assets/images`, run `npm install --save-dev sharp`** to keep them optimised and to keep their WebP versions. Installing the plugin without it takes 4 MB instead of 33 MB.
+
+### Fixed
+
+- When `sharp` is missing or does not load, a build copies images as they are, with one warning. The asset manifest no longer lists WebP versions that were not made.
 
 ## [3.7.0] – 2026-12-31
 

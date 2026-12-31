@@ -8,7 +8,7 @@ A Vite plugin that turns [Eta](https://eta.js.org/) templates + locale JSON file
 - **i18n without repeating templates:** write a page once, get it in every locale.
 - **Markdown inside your templates:** `.md` files render straight into an Eta layout.
 - **Fast:** 2,000 Markdown pages build in 0.8 s, and in 0.3 s after an edit. See [how it compares](#speed) with Hugo, Eleventy, Astro, VitePress and Zensical.
-- **Few dependencies:** `eta`, `md4w` and `yaml`, none of which has dependencies of its own, plus `sharp` if you install it to optimise images.
+- **Few dependencies:** `eta`, `md4w` and `yaml`, none of which has dependencies of its own, plus `sharp` if you want image optimisation.
 
 Designed to be light: the [demo site](./src) ships under 8 KB total transfer per locale.
 
@@ -338,7 +338,7 @@ Leave it off if a template's output depends on something else, such as the curre
 
 - **CSS**: `@import` resolved + concatenated, minified in prod, hashed.
 - **JS**: minified in prod, hashed. Exposed to templates via `<name>Hash` keys in `assetHashes`.
-- **Images** (`png/jpg/jpeg/webp/avif/svg/gif`): in prod, optimized via [sharp](https://sharp.pixelplumbing.com/) and given a WebP sibling, once you install it: `npm install --save-dev sharp`. Without it, they are copied as they are and the build says so. Encoded in parallel, and kept between builds.
+- **Images** (`png/jpg/jpeg/webp/avif/svg/gif`): in prod, optimized via [sharp](https://sharp.pixelplumbing.com/) and given a WebP sibling. It is installed with the plugin; where it can't be, images are copied as they are and the build says so. Encoded in parallel, and kept between builds.
 
 The mapping logical → physical is exposed as the `manifest` helper.
 

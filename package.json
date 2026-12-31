@@ -62,7 +62,6 @@
   "peerDependencies": {
     "highlight.js": "^11.0.0",
     "marked": "^18.0.0",
-    "sharp": ">=0.33",
     "vite": ">=5.0.0"
   },
   "peerDependenciesMeta": {
@@ -71,9 +70,6 @@
     },
     "marked": {
       "optional": true
-    },
-    "sharp": {
-      "optional": true
     }
   },
   "dependencies": {
@@ -81,12 +77,14 @@
     "md4w": "0.2.7",
     "yaml": "^2.9.1"
   },
+  "optionalDependencies": {
+    "sharp": "^0.35.5"
+  },
   "devDependencies": {
     "highlight.js": "^11.13.0",
     "marked": "^18.4.4",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
-    "sharp": "^0.35.5",
     "vite": "^8.4.5"
   }
 }
