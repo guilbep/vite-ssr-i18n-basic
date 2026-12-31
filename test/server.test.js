@@ -56,7 +56,7 @@ for (const mode of ["dev", "preview"]) {
 
 test("the dev server rebuilds when a source changes", async (t) => {
   const site = createSite(t, "single-locale");
-  const { url } = await site.serve("dev", "/de/");
+  const { url, log } = await site.serve("dev", "/de/");
   const page = (file, text) => () =>
     site.exists(`.tmp/de/${file}`) && site.read(`.tmp/de/${file}`).includes(text);
 
@@ -78,6 +78,9 @@ test("the dev server rebuilds when a source changes", async (t) => {
   await until("a new stylesheet", () => site.exists(".tmp/assets/styles/new.css"));
   site.write("src/pages/added.md", "# Added");
   await until("a new page", page("added.html", "Added"));
+  // The rebuild for the stylesheet may have picked the page up already. A file
+  // deleted before the watcher has seen it exist is not reported as deleted.
+  await until("its event", () => log().includes("File added: src/pages/added.md"));
   site.remove("src/pages/added.md");
   await until("a deleted page", () => !site.exists(".tmp/de/added.html"));
   site.edit("routes.config.json", '"path": "/"', '"path": "/start"');
