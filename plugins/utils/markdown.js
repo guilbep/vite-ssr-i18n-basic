@@ -118,7 +118,7 @@ export class MarkdownRenderer {
     this.highlight = options.highlight ?? false;
     const highlight = this.highlight === true ? highlightCode : this.highlight;
     const extensions = options.extensions || [];
-    const parser = options.parser ?? (extensions.length > 0 ? "marked" : "md4w");
+    this.parser = options.parser ?? (extensions.length > 0 ? "marked" : "md4w");
 
     // What both parsers do our way
     const hooks = {
@@ -144,18 +144,18 @@ export class MarkdownRenderer {
       link: (href) =>
         /^([a-z]+:|#|\/\/)/i.test(href) ? href : href.replace(/\.md(#|\?|$)/, ".html$1"),
     };
-    if (parser === "md4w") {
+    if (this.parser === "md4w") {
       if (extensions.length > 0) {
         throw new Error('markdown.extensions are for marked: they do not work with parser: "md4w"');
       }
       this.version = `md4w ${md4wVersion()}`;
       this.toHtml = (source) => renderMd4w(source, hooks);
-    } else if (parser === "marked") {
+    } else if (this.parser === "marked") {
       this.version = `marked ${markedVersion()}`; // or a clear error
       const marked = createMarked(hooks, extensions);
       this.toHtml = (source) => marked.parse(source);
     } else {
-      throw new Error(`markdown.parser: "${parser}" is not "marked" or "md4w"`);
+      throw new Error(`markdown.parser: "${this.parser}" is not "marked" or "md4w"`);
     }
     // These can read anything: no key would tell when they changed
     this.cacheable = extensions.length === 0 && typeof this.highlight !== "function";

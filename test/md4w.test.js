@@ -75,3 +75,21 @@ test("a site is built with either parser, also by the workers", async (t) => {
     sources.map((source) => html(source)),
   );
 });
+
+test("a large site is parsed with the chosen parser too", async (t) => {
+  const site = createSite(t, "demo");
+  site.edit(
+    "vite.config.js",
+    "createMultiLocalePlugin({",
+    'createMultiLocalePlugin({ checks: false, markdown: { parser: "marked" },',
+  );
+  // Enough text for the plugin to use workers
+  const text = "a~b~c d\n\n".repeat(20_000);
+  for (let i = 0; i < 10; i++) site.write(`src/pages/big-${i}.md`, `# Page ${i}\n\n${text}`);
+  const { ok, log } = await site.build();
+  assert.ok(ok, log);
+  for (let i = 0; i < 10; i++) {
+    const page = site.read(`dist/en/big-${i}.html`);
+    assert.ok(page.includes("a<del>b</del>c") && !page.includes("a~b~c"), `big-${i}.html`);
+  }
+});
