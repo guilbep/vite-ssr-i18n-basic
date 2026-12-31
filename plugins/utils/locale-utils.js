@@ -81,6 +81,14 @@ export function getLocalizedUrl(keyOrPath, locale, locales, routesConfig) {
   const url = key && getRoutePath(key, locale, routesConfig);
   if (url) return url;
 
+  // A page key written as a link: `/about.html`
+  const byLink = getRoutePath(
+    keyOrPath.replace(/^\//, "").replace(/\.html$/, ""),
+    locale,
+    routesConfig,
+  );
+  if (byLink) return byLink;
+
   const from = locales.find((l) => keyOrPath.startsWith(`/${l}/`));
   const rest = keyOrPath.slice(from ? from.length + 2 : 0).replace(/^\//, "");
   return `/${locale}/${rest}`;
@@ -199,10 +207,16 @@ export function findTranslation(localeData, locale, defaultLocale, key) {
 }
 
 // Create real t() function with fallback and params - now supports nested keys
-export function makeTranslator(localeData, locale, defaultLocale) {
+// `onMissing` gets the keys that this locale does not have
+export function makeTranslator(localeData, locale, defaultLocale, onMissing) {
   return (key, params = {}) => {
     // Support nested keys like "homepage.title"
-    let s = findTranslation(localeData, locale, defaultLocale, key) ?? key;
+    let s = getNestedValue(localeData[locale] || {}, key);
+    if (s === undefined || s === null) {
+      s = getNestedValue(localeData[defaultLocale] || {}, key);
+      onMissing?.(key, s === undefined || s === null ? undefined : defaultLocale);
+      s ??= key;
+    }
 
     // Handle parameter interpolation
     for (const [k, v] of Object.entries(params)) {
@@ -219,6 +233,16 @@ export function generateHash(content) {
 
 // Links the rewriter never touches: any scheme (https:, mailto:, data:, …),
 // protocol-relative, in-page (#…, ?…) and empty ones, and shared assets.
+// The file name that a URL path stands for: `my%20file.pdf` is "my file.pdf"
+export function decodePath(path) {
+  const name = path.replaceAll("&amp;", "&");
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name; // not encoded: a "%" of its own
+  }
+}
+
 const UNTOUCHED_LINK_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?|\/assets\/|$)/i;
 
 // Rewrite links to be locale-aware using the routes configuration. A page key
@@ -232,6 +256,7 @@ export function rewriteLinksWithRoutes(
   linkRewrite,
   pageKey = "",
   isPublicFile = () => false, // root-relative path of a file copied as is
+  onLink = () => {}, // gets each link, as it becomes and as it was
 ) {
   if (linkRewrite === "off") return html;
 
@@ -241,7 +266,7 @@ export function rewriteLinksWithRoutes(
   const isFinal = (link) =>
     UNTOUCHED_LINK_RE.test(link) ||
     prefixes.some((p) => link === p || link.startsWith(`${p}/`)) ||
-    (link.startsWith("/") && isPublicFile(link.replace(/[?#].*$/, "")));
+    (link.startsWith("/") && isPublicFile(decodePath(link.replace(/[?#].*$/, ""))));
 
   const pageDir = posix.dirname(pageKey); // "." for a top-level page
 
@@ -252,20 +277,25 @@ export function rewriteLinksWithRoutes(
   };
 
   const routeFor = (link) => {
-    const key = link.replace(/^\//, "").replace(/\.html$/, "");
+    const [path] = /^[^?#]*/.exec(link);
+    const key = path.replace(/^\//, "").replace(/\.html$/, "");
     // From a nested page, `setup.html` is its sibling before it is a
     // top-level page.
     const sibling = link.startsWith("/") ? key : posix.join(pageDir, key);
-    return getRoutePath(sibling, locale, routesConfig) || getRoutePath(key, locale, routesConfig);
+    const route =
+      getRoutePath(sibling, locale, routesConfig) || getRoutePath(key, locale, routesConfig);
+    return route && route + link.slice(path.length);
   };
 
   return html
     .replace(/href="([^"]*?)"/g, (match, href) => {
-      if (isFinal(href)) return match;
-      return `href="${routeFor(href) || resolveLink(href)}"`;
+      const url = isFinal(href) ? href : routeFor(href) || resolveLink(href);
+      onLink(url, href);
+      return url === href ? match : `href="${url}"`;
     })
     .replace(/src="([^"]*?)"/g, (match, src) => {
-      if (isFinal(src)) return match;
-      return `src="${resolveLink(src)}"`;
+      const url = isFinal(src) ? src : resolveLink(src);
+      onLink(url, src);
+      return url === src ? match : `src="${url}"`;
     });
 }

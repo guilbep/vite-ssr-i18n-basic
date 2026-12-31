@@ -183,6 +183,7 @@ All options have sensible defaults:
 | `linkRewrite` | `"safety-net"` | Turns page keys in `href` into that page's route, and resolves other relative `href`/`src` against the page's folder under `basePath`. `"off"` disables. |
 | `emitRootRedirect` | `locales.length > 1` | Root `index.html` that redirects to the visitor's language. Off by default for a single locale, so a page routed to `/` is not overwritten. |
 | `markdown` | `{}` | `.md` pages: `{ layout, eta, extensions }`. See [Markdown pages](#markdown-pages). |
+| `checks` | `"warn"` | What a production build does about missing translations and links to nothing: list them, fail with `"error"`, or `false` to skip. See [Checks](#checks). |
 | `incremental` | `false` | Production builds only render the pages that changed. See [Incremental builds](#incremental-builds). |
 | `minifyHtml` | `true` | Minify every emitted HTML file (pages, 404s, root redirect) in production: comments are removed and whitespace collapsed. Attributes, inline scripts and styles, and elements such as `<pre>` are left as written. `false` skips it. |
 | `copyPublic` | `true` | |
@@ -236,6 +237,21 @@ src/pages/about.fr.eta     # used for /fr/
 ```
 
 The locale-specific file wins; otherwise the default is used and the missing locale appears in `alternates` for hreflang.
+
+## Checks
+
+A production build lists the mistakes that are easy to miss:
+
+```
+⚠️  2 problems found:
+   src/data/fr.json has no "homepage.title": index.eta shows the "en" text
+   /fr/tarifs (written "tarifs.html") does not exist: linked from about.md and 3 more
+```
+
+- **Translations:** every key that a page asks `t()` for and that its language does not have.
+- **Links:** every `href` and `src` to a page or file of your own site that is not in the output. Links to other sites and the `#part` of a link are not checked, nor is anything with `linkRewrite: "off"`.
+
+Use `checks: "error"` to make the build fail on them, in CI for instance. If your host serves paths that are not files, such as redirects or an API, keep `"warn"`.
 
 ## Faster builds in CI
 
