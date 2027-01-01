@@ -19,7 +19,7 @@ int main(int argc, char **argv) {
     Str result = !strcmp(kind, "css")  ? minify_css((Str){copy, size})
                  : !strcmp(kind, "js") ? minify_js((Str){copy, size})
                                        : (Str){out, minify_html((Str){copy, size}, out)};
-    fwrite(result.p, 1, result.n, stdout);
+    if (result.n) fwrite(result.p, 1, result.n, stdout);
     putchar(0);
     at += size + 1;
   }

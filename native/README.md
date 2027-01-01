@@ -1,6 +1,6 @@
 # Native builder: an experiment
 
-The same site as the plugin makes, from a program in C with some assembly. No Node, no packages: one file of about 1 MB. It is not part of the npm package.
+The same site as the plugin makes, from a program in C with some assembly. No Node, no packages: one file of 1.4 MB. It is not part of the npm package.
 
 ```sh
 native/build.sh                         # needs a C compiler
@@ -10,16 +10,16 @@ native/build/site dev my-site           # serves it, and reloads pages at each c
 
 ## Speed
 
-2,000 pages, 4 cores of a 2.3 GHz Xeon, whole process, best of 7, in ms:
+2,000 pages, 4 cores of a 2.3 GHz Xeon, whole process, the best of 5 to 7 runs, in ms:
 
 | | First build | One page edited | Nothing changed |
 | - | - | - | - |
-| Hugo 0.172.1 | 666 | 739 | 922 |
-| Plugin 4.2.0, its build command, `incremental` | 438 | 213 | 131 |
-| This, without assembly | 21.6 | 5.1 | 4.6 |
-| This | 16.1 | 5.2 | 4.8 |
+| Hugo 0.172.1 | 666 | 710 | 884 |
+| Plugin 4.2.0, its build command, `incremental` | 407 | 206 | 120 |
+| This, without assembly | 17.9 | 4.7 | 4.6 |
+| This | 16.1 | 5.2 | 4.4 |
 
-Starting any program takes 1.6 ms of that. `node native/bench.mjs` measures the last three, and the Markdown converters alone:
+Starting any program takes 1.6 ms of that, and the disk most of the rest: a program that only creates 2,000 files of this size needs 7.6 ms. So with all four cores the assembly hardly shows in the whole; it does in the processor's time below. `node native/bench.mjs` measures the last three, and the Markdown converters alone:
 
 | One core, 2,002 files | ms | MB/s |
 | - | - | - |
@@ -64,6 +64,7 @@ All of the language is at the top of [template.h](template.h), and [starter/](st
 
 - Three sites, the starter, the 2,000 pages and a real one of 140, have HTML, sitemaps, manifests and stylesheets that are byte for byte the plugin's.
 - `fuzz` makes random pages, and compares the fast converter with md4c, and the assembly with C. `compare.mjs` compares both with the plugin.
+- `fuzz-site.mjs` builds sites with random mistakes in their templates, settings and pages.
 - `minify-check.mjs` does that for HTML and CSS. `minify-js-check.mjs` has Oxc read scripts before and after.
 - `build.sh check` makes each page both ways, with and without the layout that was worked out before, under AddressSanitizer.
 
