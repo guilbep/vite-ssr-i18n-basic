@@ -11,6 +11,10 @@
 #include <pthread.h>
 #include <time.h>
 
+#ifdef CHECK_PLANS
+const char *__asan_default_options(void) { return "detect_leaks=0"; } // nothing is freed: the program ends instead
+#endif
+
 #define LOCALES 16
 #define THREADS 64
 
@@ -475,7 +479,8 @@ static void work_out(Build *b, Program *out, Node *node, Var *vars) {
 }
 
 // A template of pages in this language, inside its layouts
-typedef struct { Str name; int locale, lists_pages; Program program; } Worked;
+typedef struct { Str name; int locale, lists_pages; Program program; struct Plan *plan; } Worked;
+static struct Plan *make_plan(Program *program, int l);
 static Program with_layouts(Str layout, int l, Program *inner, Value title, int *lists_pages) {
   Program program = {0};
   Build b = {.locale = l, .title = title, .body = {.kind = F_BODY}, .inner = inner};
@@ -504,6 +509,7 @@ static Worked *layout_for(Str name, int l) {
     found = alloc(sizeof(Worked));
     *found = (Worked){.name = text("%.*s", ARG(name)), .locale = l};
     found->program = with_layouts(found->name, l, NULL, (Value){.kind = F_TITLE}, &found->lists_pages);
+    found->plan = make_plan(&found->program, l);
     layouts = realloc(layouts, (layout_count + 1) * sizeof(*layouts));
     layouts[layout_count++] = found;
   }
@@ -513,12 +519,23 @@ static Worked *layout_for(Str name, int l) {
 
 // ---- Making a page
 
+// What a page's Markdown became
 typedef struct {
-  Buf source, body, html, small;
+  Buf html;       // minified
+  int is_ready;   // can be put in a Plan
+  struct Link { size_t at, size; int is_href; } *links;
+  size_t count, room;
+  Buf plain;      // as the converter wrote it
+  int has_plain;
+} Text;
+
+typedef struct {
+  Buf source, html, small;
+  Text text;
   List links; // to check: the path, the link as written, the page that has it
   Fields fields;
   Markdown *markdown;
-  int made, same;
+  int made, same, planned;
 } Worker;
 typedef struct { Page *page; int l; Str title, body; Fields *fields; } Now;
 
@@ -676,10 +693,7 @@ static void index_paths(void) {
   }
 }
 
-static void put_url(Worker *w, Buf *out, Str link, Page *page, int l, int is_href) {
-  size_t at = out->n;
-  put_link(out, link, page, l, is_href);
-  Str url = {out->p + at, out->n - at};
+static void check_link(Worker *w, Str url, Str link, Page *page, int l) {
   if (!url.n || *url.p != '/' || (url.n > 1 && url.p[1] == '/')) return; // another site, or this page
   size_t n = 0;
   while (n < url.n && url.p[n] != '?' && url.p[n] != '#') n++;
@@ -690,6 +704,12 @@ static void put_url(Worker *w, Buf *out, Str link, Page *page, int l, int is_hre
   push(&w->links, (Str){zero_ended(url), url.n});
   push(&w->links, (Str){zero_ended(link), link.n});
   push(&w->links, page->file[l]);
+}
+
+static void put_url(Worker *w, Buf *out, Str link, Page *page, int l, int is_href) {
+  size_t at = out->n;
+  put_link(out, link, page, l, is_href);
+  check_link(w, (Str){out->p + at, out->n - at}, link, page, l);
 }
 
 static void rewrite(Worker *w, Page *page, int l, Str name) {
@@ -713,8 +733,9 @@ static void rewrite(Worker *w, Page *page, int l, Str name) {
 // While pages are made there is no STATE: if the build stops half way, the next
 // one makes them all
 static void drop_state(void);
+#include "plan.h"
 static void make_page(Worker *w, Page *page) {
-  Str read = {0}, body = {0}, source = {0};
+  Str read = {0}, source = {0};
   for (int l = 0; l < locale_count; l++) {
     if (!page->file[l].n || !page->path[l].n) continue;
     char input[4096];
@@ -728,6 +749,7 @@ static void make_page(Worker *w, Page *page) {
     w->made++;
     Now now = {.page = page, .l = l, .fields = &w->fields};
     Program *program, own = {0};
+    Plan *plan = NULL;
     if (page->markdown) {
       // Languages mostly share the text: it is parsed once
       if (!same(read, page->file[l])) {
@@ -736,18 +758,14 @@ static void make_page(Worker *w, Page *page) {
         if (!read_into(&w->source, input, MD_SLACK)) fail("%s is gone", input);
         source = as_str(w->source);
         source = from(source, read_fields(source, &w->fields, read));
-        now.body = source;
         if (source.n && source.p[source.n - 1] != '\n') ((char *)source.p)[source.n++] = '\n';
-        w->body.n = 0;
-        reserve(&w->body, MD_ROOM(source.n));
-        w->body.n = md_render(w->markdown, source.p, source.n, w->body.p);
-        body = as_str(w->body);
+        convert(w, source);
       }
       now.title = title_of(&w->fields, source, page->key);
-      now.body = body;
       Str layout = field(&w->fields, S("layout"));
       Worked *worked = layout_for(layout.n ? layout : default_layout, l);
       program = &worked->program;
+      plan = worked->plan;
       page->lists[l] = worked->lists_pages;
     } else {
       pthread_mutex_lock(&layout_lock); // shares the templates
@@ -762,15 +780,28 @@ static void make_page(Worker *w, Page *page) {
       w->fields.count = 0;
       program = &own;
     }
-    w->html.n = 0;
-    run(program, &now, &w->html);
-    if (rewrite_links) {
-      rewrite(w, page, l, S("href=\""));
-      rewrite(w, page, l, S("src=\""));
+    int ready = plan && follow(plan, w, &now);
+#ifdef CHECK_PLANS
+    Str planned = ready ? text("%.*s", ARG(as_str(w->small))) : S("");
+    if (ready) {
+#else
+    if (!ready) {
+#endif
+      if (page->markdown) now.body = plain_html(w, source);
+      w->html.n = 0;
+      run(program, &now, &w->html);
+      if (rewrite_links) {
+        rewrite(w, page, l, S("href=\""));
+        rewrite(w, page, l, S("src=\""));
+      }
+      w->small.n = 0;
+      reserve(&w->small, w->html.n + 1);
+      w->small.n = minify_html(as_str(w->html), w->small.p);
     }
-    w->small.n = 0;
-    reserve(&w->small, w->html.n + 1);
-    w->small.n = minify_html(as_str(w->html), w->small.p);
+#ifdef CHECK_PLANS
+    if (ready && !same(planned, as_str(w->small))) fail("%s: the plan gives\n%.*s\ninstead of\n%.*s", output.p, ARG(planned), ARG(as_str(w->small)));
+    if (ready) w->planned++;
+#endif
     write_file(output.p, as_str(w->small));
   }
 }
@@ -963,5 +994,10 @@ int main(int argc, char **argv) {
   clock_gettime(CLOCK_MONOTONIC, &stop);
   printf("%d pages made, %d unchanged, in %.1f ms\n", made, unchanged,
          (stop.tv_sec - start.tv_sec) * 1e3 + (stop.tv_nsec - start.tv_nsec) / 1e6);
+#ifdef CHECK_PLANS
+  int planned = 0;
+  for (int i = 0; i < threads; i++) planned += workers[i].planned;
+  printf("%d of them by a plan\n", planned);
+#endif
   return problems && same(text_for(get(settings, S("checks")), S("")), S("error"));
 }

@@ -2,6 +2,7 @@
 //   node native/compare.mjs <fuzz program> [random pages] [files…]
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { minifyHtml } from "../plugins/utils/minify-html.js";
 import { MarkdownRenderer, parseFrontmatter } from "../plugins/utils/markdown.js";
 
 const [program, count = "20000", ...files] = process.argv.slice(2);
@@ -21,10 +22,17 @@ for (let i = 0; i < Number(count); i++) {
 }
 const renderer = new MarkdownRenderer();
 const ours = run("render", pages.map((page) => `${page}\0`).join(""));
+// The plugin's md4c also breaks that attribute when it has quotes and the like
+const plain = (html) => html.replace(/<code class="language-.*?">/g, (tag) => (/[&\\]/.test(tag) ? "<code>" : tag));
 let different = 0;
 pages.forEach((page, i) => {
-  const plugin = renderer.parse(page);
-  if (plugin === ours[i]) return;
+  const plugin = minifyHtml(
+    renderer
+      .parse(page)
+      // The plugin's md4c is older: it writes these attributes the other way round
+      .replaceAll('" checked disabled>', '" disabled checked>'),
+  );
+  if (plain(plugin) === plain(ours[i])) return;
   if (i < files.length) console.log(`${files[i]} is different`);
   if (++different > Number(process.env.SHOW ?? 3)) return;
   let at = 0;

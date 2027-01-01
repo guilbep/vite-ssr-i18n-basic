@@ -1,5 +1,6 @@
-// fuzz.c: on random pages, the fast converter gives what the complete one does,
-// or gives up. Usage: fuzz [seconds] [files…]
+// fuzz.c: on random pages, the fast converter gives what the complete one does
+// once minified, or gives up. Usage: fuzz [seconds] [files…]
+#include "html.h"
 #include "markdown.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,17 +17,24 @@ static const char *PARTS[] = {
 };
 #define COUNT (sizeof(PARTS) / sizeof(*PARTS))
 
-static char text[1 << 20], a[1 << 23], b[1 << 23];
+static char page[1 << 20], a[1 << 23], b[1 << 23], b2[1 << 23];
 static Markdown *m;
 
 static int check(size_t size) {
-  memset(text + size, 0, MD_SLACK);
-  size_t n = md_fast(m, text, size, a);
+  memset(page + size, 0, MD_SLACK);
+  size_t n = md_fast(m, page, size, a);
   if (n == (size_t)-1) return 0;
-  size_t c = md_complete(m, text, size, b);
-  if (n == c && !memcmp(a, b, n)) return 1;
+  size_t c = minify_html((Str){b, md_complete(m, page, size, b)}, b2);
+  memcpy(b, b2, c);
+  size_t links, found = 0;
+  const MdLink *link = md_links(m, &links);
+  for (const char *p = a; n == c && (p = memmem(p, a + n - p, "href=\"", 6)); found++) {
+    p += 6;
+    if (found == links || a + link[found].at != p || p[link[found].size] != '"') c = 0;
+  }
+  if (n == c && found == links && !memcmp(a, b, n)) return 1;
   a[n] = b[c] = 0;
-  printf("Different.\n--- source\n%s\n--- fast\n%s\n--- complete\n%s\n", text, a, b);
+  printf("Different.\n--- source\n%s\n--- fast\n%s\n--- complete\n%s\n", page, a, b);
   exit(1);
 }
 
@@ -35,12 +43,13 @@ static int render(void) {
   size_t size = 0;
   for (int c; (c = getchar()) != EOF;) {
     if (c) {
-      text[size++] = c;
+      page[size++] = c;
       continue;
     }
-    if (size && text[size - 1] != '\n') text[size++] = '\n';
-    memset(text + size, 0, MD_SLACK);
-    size_t n = md_render(m, text, size, a);
+    if (size && page[size - 1] != '\n') page[size++] = '\n';
+    memset(page + size, 0, MD_SLACK);
+    size_t n = md_fast(m, page, size, a);
+    if (n == (size_t)-1) n = minify_html((Str){b, md_complete(m, page, size, b)}, a);
     fwrite(a, 1, n, stdout);
     putchar(0);
     size = 0;
@@ -59,12 +68,12 @@ int main(int argc, char **argv) {
   int fast = 0;
   for (int i = 2; i < argc; i++) {
     FILE *f = fopen(argv[i], "rb");
-    size_t size = fread(text, 1, sizeof(text) - MD_SLACK - 1, f);
+    size_t size = fread(page, 1, sizeof(page) - MD_SLACK - 1, f);
     fclose(f);
-    text[size] = 0;
-    char *body = strncmp(text, "---\n", 4) ? NULL : strstr(text + 4, "\n---\n");
-    if (body) memmove(text, body + 5, size -= body + 5 - text);
-    if (size && text[size - 1] != '\n') text[size++] = '\n';
+    page[size] = 0;
+    char *body = strncmp(page, "---\n", 4) ? NULL : strstr(page + 4, "\n---\n");
+    if (body) memmove(page, body + 5, size -= body + 5 - page);
+    if (size && page[size - 1] != '\n') page[size++] = '\n';
     fast += check(size);
   }
   if (argc > 2) printf("%d files, %d by the fast converter: the same\n", argc - 2, fast);
@@ -78,9 +87,9 @@ int main(int argc, char **argv) {
       size_t size = 0, limit = 1 + rand() % 24, range = rand() % 3 ? COUNT : 62;
       while (limit--) {
         const char *part = PARTS[rand() % range];
-        size += strlen(strcpy(text + size, part));
+        size += strlen(strcpy(page + size, part));
       }
-      text[size++] = '\n';
+      page[size++] = '\n';
       same += check(size);
     }
   }

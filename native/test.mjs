@@ -26,10 +26,7 @@ const put = (dir, files) => {
   tick();
 };
 const build = (dir, ...args) => {
-  const { status, stdout, stderr } = spawnSync(program, [dir, ...args], {
-    encoding: "utf8",
-    env: { ...process.env, ASAN_OPTIONS: "detect_leaks=0" }, // it frees nothing: it ends instead
-  });
+  const { status, stdout, stderr } = spawnSync(program, [dir, ...args], { encoding: "utf8" });
   return { status, out: stdout + stderr };
 };
 const files = (dir) =>

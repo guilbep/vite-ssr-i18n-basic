@@ -31,7 +31,14 @@ struct Markdown {
   Id *ids; size_t ids_count, ids_room; // open addressing; a power of two
   char *names; size_t names_size, names_room;
   char *raw; size_t raw_size, raw_room;
+  char *out;
+  MdLink *links; size_t links_count, links_room;
 };
+
+const MdLink *md_links(const Markdown *m, size_t *count) {
+  *count = m->links_count;
+  return m->links;
+}
 
 Markdown *md_new(void) {
   return calloc(1, sizeof(Markdown));
@@ -200,10 +207,13 @@ static char *put_link(const char *p, const char *end, char *o) {
 }
 
 // ---- The fast converter
+//
+// It writes HTML that is minified, and keeps where the links are.
 
 int md_use_avx512 = -1;
 void md_index_avx512(const char *, size_t, uint64_t *);
 
+// Special: what the converter has to look at. Also a space after a space.
 static const unsigned char SPECIAL[256] = {
   [0] = 1, ['\t'] = 1, ['\n'] = 1, ['\r'] = 1, ['!'] = 1, ['"'] = 1, ['&'] = 1, ['*'] = 1,
   [':'] = 1, ['<'] = 1, ['>'] = 1, ['@'] = 1, ['['] = 1, ['\\'] = 1, [']'] = 1, ['_'] = 1,
@@ -218,10 +228,15 @@ static void find_special(const char *p, size_t size, uint64_t *bits) {
     return;
   }
 #endif
+  uint64_t before = 0;
   for (size_t i = 0; i < size; i += 64) {
-    uint64_t x = 0;
-    for (int j = 0; j < 64; j++) x |= (uint64_t)SPECIAL[(unsigned char)p[i + j]] << j;
-    bits[i / 64] = x;
+    uint64_t x = 0, spaces = 0;
+    for (int j = 0; j < 64; j++) {
+      x |= (uint64_t)SPECIAL[(unsigned char)p[i + j]] << j;
+      spaces |= (uint64_t)(p[i + j] == ' ') << j;
+    }
+    bits[i / 64] = x | (spaces & (spaces << 1 | before));
+    before = spaces >> 63;
   }
 }
 
@@ -266,9 +281,11 @@ static int is_link_char(unsigned char c) {
   return is_alnum(c) || (c && strchr("/:.-_?=#%+,;", c));
 }
 
+typedef enum { IN_LINE, IN_CELL, IN_HEADING } Place;
+
 // Text up to the end of a line, a cell (at `|`) or a link's text (at `stop`).
 // Emphasis has to end where it began. NULL: not sure.
-static const char *inline_text(const In *in, const char *p, const char *stop, int cell, char **out) {
+static const char *inline_text(Markdown *m, const In *in, const char *p, const char *stop, Place place, char **out) {
   char *o = *out;
   const char *start = p;
   char open[2]; // the character for <em>, the next one for <strong>
@@ -282,8 +299,12 @@ static const char *inline_text(const In *in, const char *p, const char *stop, in
       case '\n':
         goto end;
       case '|':
-        if (!cell) { *o++ = c; p++; break; }
+        if (place != IN_CELL) { *o++ = c; p++; break; }
         goto end;
+      case ' ': // after another one
+        if (place == IN_HEADING) return UNSURE; // the id counts them
+        p++;
+        break;
       case ']':
         if (p == stop) goto end;
         *o++ = c;
@@ -329,7 +350,11 @@ static const char *inline_text(const In *in, const char *p, const char *stop, in
         if (stop && q > stop) return UNSURE;
         PUT("<code>");
         for (p++; p < q; p++) {
-          if (*p == '\t' || *p == '\r' || !*p || (cell && (*p == '|' || *p == '\\'))) return UNSURE;
+          if (*p == '\t' || *p == '\r' || !*p || (place == IN_CELL && (*p == '|' || *p == '\\'))) return UNSURE;
+          if (*p == ' ' && p[-1] == ' ') {
+            if (place == IN_HEADING) return UNSURE;
+            continue;
+          }
           o = put_escaped(o, *p);
         }
         PUT("</code>");
@@ -371,9 +396,12 @@ static const char *inline_text(const In *in, const char *p, const char *stop, in
         while (is_link_char(*q)) q++;
         if (*q != ')' || q == url) return UNSURE;
         PUT("<a href=\"");
+        char *at = o;
         o = put_link(url, q, o);
+        m->links = grow(m->links, &m->links_room, m->links_count + 1, sizeof(MdLink));
+        m->links[m->links_count++] = (MdLink){at - m->out, o - at};
         PUT("\">");
-        if (inline_text(in, p + 1, close, cell, &o) != close) return UNSURE;
+        if (inline_text(m, in, p + 1, close, place, &o) != close) return UNSURE;
         PUT("</a>");
         p = q + 1;
         break;
@@ -419,6 +447,8 @@ size_t md_fast(Markdown *m, const char *text, size_t size, char *out) {
   m->bits = grow(m->bits, &m->bits_room, size / 64 + 16, sizeof(uint64_t));
   find_special(text, size + 1, m->bits);
   clear_ids(m, size);
+  m->out = out;
+  m->links_count = 0;
   In in = {text, m->bits};
   int marker;
 
@@ -436,41 +466,43 @@ size_t md_fast(Markdown *m, const char *text, size_t size, char *out) {
       *o++ = '0' + level;
       PUT(" id=\"");
       // The id comes first and is made of the content: write that further on
+      size_t link = m->links_count;
       char *content = o + 2 * (memchr(p, '\n', end - p) - (void *)p) + 64, *tail = content;
-      if (!(p = inline_text(&in, p, NULL, 0, &tail))) return NO;
+      if (!(p = inline_text(m, &in, p, NULL, IN_HEADING, &tail))) return NO;
       if (p[-1] == ' ' || p[-1] == '#') return NO;
       o = put_id(m, content, tail, o);
       PUT("\">");
       if (o > content) return NO;
       memmove(o, content, tail - content);
+      for (; link < m->links_count; link++) m->links[link].at -= content - o;
       o += tail - content;
       PUT("</h");
       *o++ = '0' + level;
-      PUT(">\n");
+      PUT("> ");
     } else if ((marker = list_marker(p))) {
       int ordered = marker > 2 || is_alnum(c);
       if (!ordered) {
-        PUT("<ul>\n");
+        PUT("<ul> ");
       } else if (c == '1' && marker == 3) {
-        PUT("<ol>\n");
+        PUT("<ol> ");
       } else {
         if (c == '0' || marker > 8) return NO;
         PUT("<ol start=\"");
         memcpy(o, p, marker - 2);
         o += marker - 2;
-        PUT("\">\n");
+        PUT("\"> ");
       }
       for (int next; p < end && (next = list_marker(p)); ) {
         if (ordered ? !is_alnum(*p) : *p != c) return NO; // another list
         p += next;
         if (!is_text_start(p)) return NO;
         PUT("<li>");
-        if (!(p = inline_text(&in, p, NULL, 0, &o)) || p[-1] == ' ') return NO;
-        PUT("</li>\n");
+        if (!(p = inline_text(m, &in, p, NULL, IN_LINE, &o)) || p[-1] == ' ') return NO;
+        PUT("</li> ");
         p++;
       }
-      if (ordered) PUT("</ol>\n");
-      else PUT("</ul>\n");
+      if (ordered) PUT("</ol> ");
+      else PUT("</ul> ");
       if (p < end && *p != '\n') return NO;
       while (p < end && *p == '\n') p++;
       // The list may go on, with other spacing
@@ -506,10 +538,10 @@ size_t md_fast(Markdown *m, const char *text, size_t size, char *out) {
       }
       if (p[3] != '\n') return NO;
       p += 4;
-      PUT("</code></pre>\n");
+      PUT("</code></pre> ");
     } else if (c == '|') {
       int columns = 0;
-      PUT("<table>\n<thead>\n");
+      PUT("<table> <thead> ");
       for (int row = 0; p < end && *p == '|'; row++) {
         int cells = 0;
         p++;
@@ -525,47 +557,47 @@ size_t md_fast(Markdown *m, const char *text, size_t size, char *out) {
           p++;
           if (cells != columns) return NO;
           if (*p != '|') return NO;
-          PUT("<tbody>\n");
+          PUT("<tbody> ");
           continue;
         }
-        PUT("<tr>\n");
+        PUT("<tr> ");
         while (*p != '\n') {
           while (*p == ' ') p++;
           if (*p == '|') return NO;
           if (row) PUT("<td>");
           else PUT("<th>");
-          if (!(p = inline_text(&in, p, NULL, 1, &o)) || *p != '|') return NO;
+          if (!(p = inline_text(m, &in, p, NULL, IN_CELL, &o)) || *p != '|') return NO;
           while (o[-1] == ' ') o--;
-          if (row) PUT("</td>\n");
-          else PUT("</th>\n");
+          if (row) PUT("</td> ");
+          else PUT("</th> ");
           p++;
           cells++;
         }
         p++;
-        PUT("</tr>\n");
+        PUT("</tr> ");
         if (row == 0) {
-          PUT("</thead>\n");
+          PUT("</thead> ");
           columns = cells;
           if (*p != '|') return NO;
         } else if (cells != columns) {
           return NO;
         }
       }
-      PUT("</tbody>\n</table>\n");
+      PUT("</tbody> </table> ");
       if (p < end && *p != '\n') return NO;
     } else {
       PUT("<p>");
       for (;;) {
         if (!is_text_start(p)) return NO;
-        if (!(p = inline_text(&in, p, NULL, 0, &o)) || p[-1] == ' ') return NO;
+        if (!(p = inline_text(m, &in, p, NULL, IN_LINE, &o)) || p[-1] == ' ') return NO;
         p++;
         if (p >= end || *p == '\n') break;
-        *o++ = '\n';
+        *o++ = ' ';
       }
-      PUT("</p>\n");
+      PUT("</p> ");
     }
   }
-  return o - out;
+  return o > out ? o - out - 1 : 0;
 }
 
 // ---- The complete one: md4c, then what md4w.js does after it
@@ -669,9 +701,4 @@ size_t md_complete(Markdown *m, const char *text, size_t size, char *out) {
     }
   }
   return o - out;
-}
-
-size_t md_render(Markdown *m, const char *text, size_t size, char *out) {
-  size_t n = md_fast(m, text, size, out);
-  return n != (size_t)-1 ? n : md_complete(m, text, size, out);
 }

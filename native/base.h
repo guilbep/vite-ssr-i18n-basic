@@ -36,9 +36,9 @@ static void *alloc(size_t size) {
 }
 
 static Str str(const char *text) { return (Str){text, strlen(text)}; }
-static int same(Str a, Str b) { return a.n == b.n && !memcmp(a.p, b.p, a.n); }
-static int starts(Str s, Str with) { return s.n >= with.n && !memcmp(s.p, with.p, with.n); }
-static int ends(Str s, Str with) { return s.n >= with.n && !memcmp(s.p + s.n - with.n, with.p, with.n); }
+static int same(Str a, Str b) { return a.n == b.n && (!a.n || !memcmp(a.p, b.p, a.n)); }
+static int starts(Str s, Str with) { return s.n >= with.n && (!with.n || !memcmp(s.p, with.p, with.n)); }
+static int ends(Str s, Str with) { return s.n >= with.n && (!with.n || !memcmp(s.p + s.n - with.n, with.p, with.n)); }
 static Str from(Str s, size_t i) { return (Str){s.p + i, s.n - i}; }
 static int blank(char c) { return c == ' ' || (c >= 9 && c <= 13); }
 static Str trim(Str s) {
@@ -47,7 +47,8 @@ static Str trim(Str s) {
   return s;
 }
 static int compare(Str a, Str b) {
-  int order = memcmp(a.p, b.p, a.n < b.n ? a.n : b.n);
+  size_t n = a.n < b.n ? a.n : b.n;
+  int order = n ? memcmp(a.p, b.p, n) : 0;
   return order ? order : (a.n > b.n) - (a.n < b.n);
 }
 static char *zero_ended(Str s) {
@@ -135,10 +136,13 @@ static void make_folder_of(const char *path) {
 }
 
 static void write_file(const char *path, Str content) {
-  int f = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  off_t size = content.n;
+  // Without O_TRUNC: ext4 waits for the disk when a file is emptied and written
+  // again, which took 4 times as long as all the rest
+  int f = open(path, O_WRONLY | O_CREAT, 0666);
   if (f < 0 && errno == ENOENT) {
     make_folder_of(path);
-    f = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    f = open(path, O_WRONLY | O_CREAT, 0666);
   }
   if (f < 0) fail("%s: %s", path, strerror(errno));
   while (content.n) {
@@ -146,6 +150,8 @@ static void write_file(const char *path, Str content) {
     if (n < 0) fail("%s: %s", path, strerror(errno));
     content = from(content, n);
   }
+  struct stat s;
+  if (!fstat(f, &s) && s.st_size > size && ftruncate(f, size)) fail("%s: %s", path, strerror(errno));
   close(f);
 }
 
