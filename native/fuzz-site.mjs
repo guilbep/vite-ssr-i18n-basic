@@ -110,7 +110,7 @@ while (Date.now() < stop) {
     encoding: "utf8",
     timeout: 10000,
   });
-  if (signal || (status !== 0 && !/^error: /.test(stderr)) || /the plan gives/.test(stderr)) {
+  if (signal || (status !== 0 && !stderr.startsWith("error: ")) || /the plan gives/.test(stderr)) {
     console.log(JSON.stringify(changed, null, 1));
     console.log(signal ?? status, stderr.slice(0, 3000));
     process.exit(1);

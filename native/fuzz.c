@@ -16,6 +16,11 @@ static const char *PARTS[] = {
   "&", "&amp;", "<", ">", "<b>", "</b>", "\"", "'", "\\", "\\*", "!", "!", ":", "http://a.b", "https://example.com", "www.a.b", "me@a.b", "@", "---", "===", "\n---\n",
   ".", ",", ";", "?", "%", "$", "/", "=", "^", "{", "}", "[ ] ", "[x] ", "\r", "[a]: b\n", "é", " a", "a ",
 };
+static const char *PLAIN[] = {
+  "word ", "Some words, and more. ", "a (b) ", "it's 42 % ", "Été — ", "*em* ", "**strong** ", "`code` ", "[link](page.md) ", "[a b](https://example.com/x) ",
+  "word\n", "end.\n\n", "end\n\n", "\n\n## Title\n\n", "\n\n- item ", "\n- item ", "\n  - inner ", "\n\n1. one ", "\n2. two ", "\n\n> quote ", "\n> more ",
+  "\n\n| a | b |\n| - | - |\n| c | d |\n", "| `x` | **y** |\n", "\n\n```js\ncode < 1\n```\n\n", "x < y ", "a & b ", "\"quoted\" ", "snake_case ", "~5 ",
+};
 #define COUNT (sizeof(PARTS) / sizeof(*PARTS))
 
 static char page[1 << 20], a[1 << 23], b[1 << 23], b2[1 << 23];
@@ -92,12 +97,17 @@ int main(int argc, char **argv) {
   time_t stop = time(NULL) + (argc > 1 ? atoi(argv[1]) : 10);
   while (time(NULL) < stop) {
     for (int k = 0; k < 1000; k++, pages++) {
-      // Often only the first parts, so that more pages are plain enough
       size_t size = 0, limit = 1 + rand() % 24, range = rand() % 3 ? COUNT : 79;
+      int plain = rand() % 2; // mostly words, with a few of the parts in between
       while (limit--) {
-        const char *part = PARTS[rand() % range];
-        size += strlen(strcpy(page + size, part));
+        if (plain) {
+          const char *part = PLAIN[rand() % (sizeof(PLAIN) / sizeof(*PLAIN))];
+          while (*part == '\n' && size && page[size - 1] == ' ') size--;
+          size += strlen(strcpy(page + size, part));
+        }
+        if (!plain || rand() % 16 == 0) size += strlen(strcpy(page + size, PARTS[rand() % range]));
       }
+      while (plain && size && page[size - 1] == ' ') size--;
       page[size++] = '\n';
       md_level = best - rand() % (best + 1); // with the assembly and without
       same += check(size);
