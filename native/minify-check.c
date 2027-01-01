@@ -1,4 +1,4 @@
-// minify-check html|css: minifies texts from stdin, each ended by a zero byte.
+// minify-check html|css|js: minifies texts from stdin, each ended by a zero byte.
 // For minify-check.mjs.
 #include "html.h"
 
@@ -15,7 +15,10 @@ int main(int argc, char **argv) {
     size_t size = strlen(in.p + at);
     char *copy = malloc(size + 1), *out = malloc(size + 1);
     memcpy(copy, in.p + at, size);
-    Str result = argc > 1 && !strcmp(argv[1], "css") ? minify_css((Str){copy, size}) : (Str){out, minify_html((Str){copy, size}, out)};
+    const char *kind = argc > 1 ? argv[1] : "html";
+    Str result = !strcmp(kind, "css")  ? minify_css((Str){copy, size})
+                 : !strcmp(kind, "js") ? minify_js((Str){copy, size})
+                                       : (Str){out, minify_html((Str){copy, size}, out)};
     fwrite(result.p, 1, result.n, stdout);
     putchar(0);
     at += size + 1;

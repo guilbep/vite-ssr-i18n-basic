@@ -14,6 +14,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifndef __has_feature
+#define __has_feature(x) 0
+#endif
+#if defined(__SANITIZE_ADDRESS__) || __has_feature(address_sanitizer)
+const char *__asan_default_options(void) { return "detect_leaks=0"; }
+#endif
+
 typedef struct { const char *p; size_t n; } Str;
 typedef struct { char *p; size_t n, room; } Buf;
 
@@ -31,8 +38,11 @@ static void fail(const char *format, ...) {
 
 #ifdef __TINYC__ // it has none, so site.c starts no threads with it
 #define PER_THREAD
+static int set_once(int *flag) { return (*flag)++; }
+#define SET_ONCE(flag) set_once(&(flag))
 #else
 #define PER_THREAD __thread
+#define SET_ONCE(flag) __atomic_exchange_n(&(flag), 1, __ATOMIC_RELAXED) // what it was
 #endif
 
 // Zeroed memory. Small pieces come from one block: there are many.
@@ -126,6 +136,14 @@ static void add_escaped(Buf *b, Str s) {
     }
   }
 }
+
+#ifdef __APPLE__ // what it lacks
+#define MSG_NOSIGNAL 0
+static void *memrchr(const void *p, int c, size_t n) {
+  for (const char *s = p; n--;) if (s[n] == (char)c) return (char *)s + n;
+  return NULL;
+}
+#endif
 
 // ---- Files
 

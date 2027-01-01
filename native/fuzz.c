@@ -67,6 +67,7 @@ static int render(void) {
 
 // `parts`: what the random pages are made of, for compare.mjs
 int main(int argc, char **argv) {
+  md_start();
   m = md_new();
   if (argc > 1 && !strcmp(argv[1], "render")) return render();
   if (argc > 1 && !strcmp(argv[1], "parts")) {

@@ -11,10 +11,19 @@ const PARTS = {
   css: `a b { } ; : , /* */ /*x*/ " ' \\ \\" url( url(a\u00a0b) url("x\u00a0;\u00a0y") ) \n \t   é #fff 1px + > ~ calc( @media ( ) and /**/ ;} \r\n \f :: !important . -- content:"\u00a0a;\u00a0" URL( }}`,
 };
 let failed = 0;
-for (const [kind, js] of [["html", minifyHtml], ["css", minifyCss]]) {
-  const parts = PARTS[kind].split(" ").map((part) => (part === "" ? " " : part.replaceAll("\u00a0", " "))).concat(" ", " ");
+for (const [kind, js] of [
+  ["html", minifyHtml],
+  ["css", minifyCss],
+]) {
+  const parts = PARTS[kind]
+    .split(" ")
+    .map((part) => (part === "" ? " " : part.replaceAll("\u00a0", " ")))
+    .concat(" ", " ");
   const texts = Array.from({ length: Number(count) }, () =>
-    Array.from({ length: 1 + Math.random() * 24 }, () => parts[Math.floor(Math.random() * parts.length)]).join(""),
+    Array.from(
+      { length: 1 + Math.random() * 24 },
+      () => parts[Math.floor(Math.random() * parts.length)],
+    ).join(""),
   );
   const { stdout, stderr, status } = spawnSync(program, [kind], {
     input: texts.map((text) => `${text}\0`).join(""),
@@ -23,10 +32,14 @@ for (const [kind, js] of [["html", minifyHtml], ["css", minifyCss]]) {
   });
   if (status) throw new Error(stderr.toString());
   const results = stdout.toString().split("\0");
-  const different = texts.filter((text, i) => js(text) !== results[i]).sort((a, b) => a.length - b.length);
+  const different = texts
+    .filter((text, i) => js(text) !== results[i])
+    .sort((a, b) => a.length - b.length);
   console.log(`${kind}: ${texts.length} texts, ${different.length} different`);
   for (const text of different.slice(0, 6)) {
-    console.log(`  ${JSON.stringify(text)}\n    plugin ${JSON.stringify(js(text))}\n    native ${JSON.stringify(results[texts.indexOf(text)])}`);
+    console.log(
+      `  ${JSON.stringify(text)}\n    plugin ${JSON.stringify(js(text))}\n    native ${JSON.stringify(results[texts.indexOf(text)])}`,
+    );
   }
   failed += different.length;
 }

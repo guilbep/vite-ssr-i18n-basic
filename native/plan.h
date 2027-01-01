@@ -353,7 +353,7 @@ static int follow(Plan *plan, Worker *w, Now *now) {
       }
     }
   }
-  if (!__atomic_exchange_n(&plan->links_checked, 1, __ATOMIC_RELAXED)) {
+  if (!SET_ONCE(plan->links_checked)) {
     for (size_t i = 0; i < plan->links.count; i += 2) check_link(w, plan->links.items[i], plan->links.items[i + 1], now->page, now->l);
   }
   return 1;

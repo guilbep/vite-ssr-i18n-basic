@@ -13,7 +13,8 @@ for (let code = 0x80; code < 0x110000; code++) {
   const small = [...text.toLowerCase()];
   if (small[0] !== text) lower.push([code, small[0].codePointAt(0)]);
 }
-const list = (pairs) => pairs.map((pair) => `{${pair.map((n) => `0x${n.toString(16)}`)}}`).join(",");
+const list = (pairs) =>
+  pairs.map((pair) => `{${pair.map((n) => `0x${n.toString(16)}`)}}`).join(",");
 writeFileSync(
   new URL("letters.h", import.meta.url),
   `// Made by letters.mjs, from Unicode ${process.versions.unicode}

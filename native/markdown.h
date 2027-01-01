@@ -8,6 +8,7 @@
 
 typedef struct Markdown Markdown; // what one thread works with
 Markdown *md_new(void);
+void md_start(void); // once, before the rest: sees what the processor can do
 
 // Both return the size of the HTML that they write to `out`. The complete one
 // knows all of CommonMark. The fast one returns (size_t)-1 when the text needs

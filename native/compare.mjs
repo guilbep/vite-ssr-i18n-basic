@@ -18,12 +18,15 @@ const random = (n) => Math.floor(Math.random() * n);
 const pages = files.map((file) => parseFrontmatter(readFileSync(file, "utf8")).body);
 for (let i = 0; i < Number(count); i++) {
   const from = random(3) ? some : some.slice(0, 60);
-  pages.push(`${Array.from({ length: 1 + random(20) }, () => from[random(from.length)]).join("")}\n`);
+  pages.push(
+    `${Array.from({ length: 1 + random(20) }, () => from[random(from.length)]).join("")}\n`,
+  );
 }
 const renderer = new MarkdownRenderer();
 const ours = run("render", pages.map((page) => `${page}\0`).join(""));
 // The plugin's md4c also breaks that attribute when it has quotes and the like
-const plain = (html) => html.replace(/<code class="language-.*?">/g, (tag) => (/[&\\]/.test(tag) ? "<code>" : tag));
+const plain = (html) =>
+  html.replace(/<code class="language-.*?">/g, (tag) => (/[&\\]/.test(tag) ? "<code>" : tag));
 let different = 0;
 pages.forEach((page, i) => {
   const plugin = minifyHtml(

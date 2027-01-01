@@ -1,0 +1,32 @@
+# The native builder (native/, an experiment): tested on each kind of processor
+name: Native
+on:
+  push:
+    branches: ["claude/wonderful-cerf-bv8onf-c*"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: native/build.sh && native/build.sh check
+      - run: node --test native/test.mjs
+      - run: SITE=native/build/site-check node --test native/test.mjs
+      - name: The converters agree, with assembly and without, and with the plugin
+        run: |
+          native/build/fuzz 30
+          node native/compare.mjs native/build/fuzz 5000
+          node native/minify-check.mjs native/build/minify-check 50000
+      - name: Speed
+        run: node native/bench.mjs

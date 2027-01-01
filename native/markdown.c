@@ -61,8 +61,11 @@ static int best_level(void) { return NEON; }
 static int best_level(void) { return NOTHING; }
 #endif
 
+void md_start(void) {
+  md_level = getenv("NO_ASSEMBLY") ? NOTHING : best_level();
+}
+
 Markdown *md_new(void) {
-  __atomic_store_n(&md_level, getenv("NO_ASSEMBLY") ? NOTHING : best_level(), __ATOMIC_RELAXED);
   return calloc(1, sizeof(Markdown));
 }
 

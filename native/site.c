@@ -1,6 +1,7 @@
 // site.c: builds a site with the folders of vite-ssr-i18n-basic, natively.
 //
 //   site [folder] [--all]
+//   site dev [folder] [--port 5173]    serves it, and builds at each change
 //
 // Pages are .md, or .html templates. A page is left alone when it is newer than
 // its source and than everything shared; --all makes them all.
@@ -11,9 +12,6 @@
 #include <pthread.h>
 #include <time.h>
 
-#ifdef CHECK_PLANS
-const char *__asan_default_options(void) { return "detect_leaks=0"; } // nothing is freed: the program ends instead
-#endif
 
 #define LOCALES 16
 #define THREADS 64
@@ -860,6 +858,10 @@ static void copy_assets(const char *folder, const char *to) {
     if (slash && !strcmp(folder, "images")) file = from(name, slash + 1 - name.p);
     Buf b = {0};
     read_into(&b, text("src/assets/%s/%.*s", folder, ARG(name)).p, 0);
+    if (same((Str){dot, name.p + name.n - dot}, S(".js"))) {
+      Str small = minify_js(as_str(b));
+      b = (Buf){(char *)small.p, small.n, 0};
+    }
     Str extension = {dot, name.p + name.n - dot};
     Str path = text("/assets/%s/%.*s.%.*s%.*s", to, (int)(dot - file.p), file.p, ARG(short_hash(as_str(b))), ARG(extension));
     push(&asset_names, text("/assets/%s/%.*s", to, ARG(file)));
@@ -934,13 +936,12 @@ static void write_manifest(void) {
   write_changed("dist/asset-manifest.json", as_str(b));
 }
 
-int main(int argc, char **argv) {
+#include "dev.h"
+
+static int build(void) { // returns what the program does
   struct timespec start, stop;
   clock_gettime(CLOCK_MONOTONIC, &start);
-  for (int i = 1; i < argc; i++) {
-    if (!strcmp(argv[i], "--all")) make_all = 1;
-    else if (chdir(argv[i])) fail("%s: %s", argv[i], strerror(errno));
-  }
+  md_start();
   Json *config = read_json("routes.config.json"), *site = settings = read_json("site.json");
   if (!config) fail("there is no routes.config.json here");
   site_url = text_for(get(site, S("siteUrl")), S(""));
@@ -1005,4 +1006,18 @@ int main(int argc, char **argv) {
   printf("%d of them by a plan\n", planned);
 #endif
   return problems && same(text_for(get(settings, S("checks")), S("")), S("error"));
+}
+
+int main(int argc, char **argv) {
+  int is_dev = 0, port = 5173;
+  const char *folder = ".";
+  for (int i = 1; i < argc; i++) {
+    if (!strcmp(argv[i], "--all")) make_all = 1;
+    else if (i == 1 && !strcmp(argv[i], "dev")) is_dev = 1;
+    else if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
+    else if (argv[i][0] == '-') fail("usage: site [dev] [folder] [--all] [--port 5173]");
+    else folder = argv[i];
+  }
+  if (chdir(folder)) fail("%s: %s", folder, strerror(errno));
+  return is_dev ? serve(port) : build();
 }

@@ -11,6 +11,7 @@ static double now(void) {
 }
 
 int main(int argc, char **argv) {
+  md_start();
   Markdown *m = md_new();
   int count = argc - 1, best = md_level;
   Buf *pages = alloc(argc * sizeof(Buf));

@@ -188,3 +188,86 @@ static Str short_hash(Str data) {
   }
   return text("%02x%02x%02x%02x", h[0] & 255, h[0] >> 8 & 255, h[0] >> 16 & 255, h[0] >> 24);
 }
+
+// JavaScript without its comments and spare spaces; names stay as they are, and
+// lines too, which can end a statement. A text with something that is not sure
+// (is this `/` a division?) is left as it was.
+static Str minify_js(Str js) {
+  Buf b = {0};
+  const char *p = js.p, *end = p + js.n;
+  int space = 0, line = 0; // seen since the last byte written
+  Str word = {0};          // the last one, and nothing after it
+  if (starts(js, S("#!"))) return js;
+  while (p < end) {
+    const char *start = p;
+    char c = *p;
+    if (c == '\n' || c == '\r') { line = 1; p++; continue; }
+    if (blank(c)) { space = 1; p++; continue; }
+    if (c == '/' && p + 1 < end && p[1] == '/') {
+      if (p + 2 < end && p[2] == '#') return js; // a source map
+      while (p < end && *p != '\n' && *p != '\r') {
+        if ((unsigned char)*p == 0xE2) return js; // may be a line separator
+        p++;
+      }
+      continue;
+    }
+    if (c == '/' && p + 1 < end && p[1] == '*') {
+      const char *close = memmem(p + 2, end - p - 2, "*/", 2);
+      if (!close) return js;
+      for (; p < close; p++) line |= *p == '\n' || *p == '\r' || (unsigned char)*p == 0xE2;
+      space = 1;
+      p = close + 2;
+      continue;
+    }
+    char last = b.n ? b.p[b.n - 1] : 0;
+    if (c == '"' || c == '\'') {
+      for (p++; p < end && *p != c; p++) {
+        if (*p == '\n') return js;
+        p += *p == '\\';
+      }
+      if (p++ >= end) return js;
+    } else if (c == '`') {
+      int depth = 0;
+      for (p++; p < end && (depth || *p != '`'); p++) {
+        if (*p == '\\') p++;
+        else if (!depth && *p == '$' && p + 1 < end && p[1] == '{') depth++, p++;
+        else if (depth && strchr("{`'\"/", *p)) return js; // more code in it
+        else if (depth && *p == '}') depth--;
+      }
+      if (p++ >= end) return js;
+    } else if (c == '/') {
+      int divides = letter(last) || (last >= '0' && last <= '9') || last == '_' || last == '$' || last == ']';
+      static const char *BEFORE[] = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do", "yield", "await", "instanceof"};
+      for (size_t i = 0; word.n && i < sizeof(BEFORE) / sizeof(*BEFORE); i++) if (same(word, str(BEFORE[i]))) return js;
+      if (!last || strchr(")}+-`\"'", last) || (unsigned char)last >= 0x80) return js;
+      p++;
+      if (!divides) {
+        int in_class = 0;
+        for (; p < end && (in_class || *p != '/'); p++) {
+          if (*p == '\n') return js;
+          if (*p == '\\') p++;
+          else if (*p == '[') in_class = 1;
+          else if (*p == ']') in_class = 0;
+        }
+        if (p++ >= end) return js;
+        while (p < end && letter(*p)) p++;
+      }
+    } else if (letter(c) || c == '_' || c == '$' || (unsigned char)c >= 0x80 || (c >= '0' && c <= '9')) {
+      while (p < end && (letter(*p) || *p == '_' || *p == '$' || (unsigned char)*p >= 0x80 || (*p >= '0' && *p <= '9'))) p++;
+    } else {
+      if (c == '<' && p + 3 < end && !memcmp(p, "<!--", 4)) return js;
+      p++;
+    }
+    if (b.n && (line || space)) {
+      // None is needed next to these; a line may still end a statement
+      int apart = !strchr("{[(,;=?:&|!~<>", last) && !strchr("}]),;=?:&|!~<>{([", c);
+      if (line) add_char(&b, '\n');
+      else if (apart) add_char(&b, ' ');
+    }
+    line = space = 0;
+    size_t at = b.n;
+    add(&b, (Str){start, p - start});
+    word = letter(c) ? (Str){js.p + (start - js.p), b.n - at} : (Str){0};
+  }
+  return as_str(b);
+}
