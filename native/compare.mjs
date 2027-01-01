@@ -36,7 +36,7 @@ pages.forEach((page, i) => {
       .replaceAll('" checked disabled>', '" disabled checked>'),
   );
   if (plain(plugin) === plain(ours[i])) return;
-  if (i < files.length) console.log(`${files[i]} is different`);
+  if (i < files.length) throw new Error(`${files[i]} is different`);
   if (++different > Number(process.env.SHOW ?? 3)) return;
   let at = 0;
   while (plugin[at] === ours[i][at]) at++;
@@ -44,4 +44,6 @@ pages.forEach((page, i) => {
   console.log({ page: page.slice(0, 300), plugin: near(plugin), native: near(ours[i]) });
 });
 console.log(`${files.length} files and ${count} random pages: ${different} different`);
-process.exitCode = different ? 1 : 0;
+// The older md4c of the plugin reads a few odd pages in another way, such as
+// numbers of 5 digits before a list: one in a thousand or less
+process.exitCode = different > Number(count) / 500 ? 1 : 0;

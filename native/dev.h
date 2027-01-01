@@ -6,7 +6,7 @@
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
-#ifdef __linux__
+#if defined(__linux__) && !defined(POLL_FILES)
 #include <sys/inotify.h>
 #endif
 
@@ -160,7 +160,7 @@ static void build_apart(void) {
 
 // ---- Changes
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(POLL_FILES)
 static int watcher = -1, root_watch;
 static void watch(Str folder) {
   if (inotify_add_watch(watcher, folder.p, IN_CLOSE_WRITE | IN_MOVE | IN_DELETE | IN_CREATE | IN_ONLYDIR) < 0) return;
@@ -203,12 +203,12 @@ static int changed(void) {
 static const int watcher = -1;
 #define PAUSE 250
 static uint64_t look(void) {
-  uint64_t all = modified("routes.config.json") * 31 + modified("site.json");
+  uint64_t all = (uint64_t)modified("routes.config.json") * 31 + (uint64_t)modified("site.json");
   static const char *FOLDERS[] = {"src", "public"};
   for (int f = 0; f < 2; f++) {
     List list = sorted_files(FOLDERS[f], 1);
     for (size_t i = 0; i < list.count; i++) {
-      all = (all ^ hash(list.items[i])) * 1099511628211u + modified(GLUE(str(FOLDERS[f]), S("/"), list.items[i]).p);
+      all = (all ^ hash(list.items[i])) * 1099511628211u + (uint64_t)modified(GLUE(str(FOLDERS[f]), S("/"), list.items[i]).p);
     }
     free(list.items);
   }

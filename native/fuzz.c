@@ -9,7 +9,7 @@
 
 static const char *PARTS[] = {
   "word", "a", "Été", "naïve", "— ", "“q”", "x", "42", "1", " ", " ", " ", " ", " ", "  ", "\n", "\n", "\n", "\n\n", "\n\n", "\n\n", "\n\n",
-  "\n  - ", "\n  - ", "\n    - ", "\n   - ", "\n  1. ", "\n> ", "\n> ", " (~5", " ~$5", " ~ab", "**~5", " <5", " < ", " @a", "| |", "|  | a |",
+  "\n  - ", "\n  - ", "\n    - ", "\n   - ", "\n  1. ", "\n> ", "\n> ", " (~5", " ~$5", " ~ab", "**~5", " <5", " <5%", " < ", " @a", "| |", "|  | a |",
   "# ", "## ", "### ", "#", "- ", "- ", "\n- ", "\n- ", "* ", "+ ", "1. ", "2) ", "> ", "    ", "\t", "\n```\n", "\n```js\n", "```", "~~~", "~", "~~", "~5", " ~80 %",
   "`code`", "`a < b`", "`", "``", "*", "*", "**", "**", "*em*", "**strong**", "_em_", "__strong__", "**_x_**", "_", "__", "snake_case", "(", ")", "[", "]", "](", "[link](page.md)",
   "[a *b*](x.html#y)", "[`c`](https://example.com/a_b)", "![img](a.png)", "|", "| ", " |", "\n| a | b |\n| - | - |\n| c | d |\n", "\n|---|---|\n", "| **x** | `y` |\n",
@@ -93,7 +93,7 @@ int main(int argc, char **argv) {
   while (time(NULL) < stop) {
     for (int k = 0; k < 1000; k++, pages++) {
       // Often only the first parts, so that more pages are plain enough
-      size_t size = 0, limit = 1 + rand() % 24, range = rand() % 3 ? COUNT : 78;
+      size_t size = 0, limit = 1 + rand() % 24, range = rand() % 3 ? COUNT : 79;
       while (limit--) {
         const char *part = PARTS[rand() % range];
         size += strlen(strcpy(page + size, part));

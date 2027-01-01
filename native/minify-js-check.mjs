@@ -22,8 +22,13 @@ for (const [i, text] of texts.entries()) {
   const expected = await minify("x.js", text, options).catch(() => undefined);
   if (!expected || expected.errors.length) continue;
   checked++;
-  if (results[i] === text) left++;
-  else ((before += text.length), (after += results[i].length), (oxc += expected.code.length));
+  if (results[i] === text) {
+    left++;
+  } else {
+    before += text.length;
+    after += results[i].length;
+    oxc += expected.code.length;
+  }
   const actual = await minify("x.js", results[i], options).catch((error) => ({
     code: error.message,
   }));

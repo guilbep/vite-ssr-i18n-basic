@@ -27,6 +27,8 @@ jobs:
         run: |
           native/build/fuzz 30
           node native/compare.mjs native/build/fuzz 5000
+          node native/fuzz-site.mjs 20
+          node native/minify-js-check.mjs native/build/minify-check $(find plugins create node_modules/vite/dist -name "*.js" -size -100k)
           node native/minify-check.mjs native/build/minify-check 50000
       - name: Speed
         run: node native/bench.mjs

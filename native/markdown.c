@@ -361,8 +361,12 @@ static const char *inline_text(Markdown *m, const In *in, const char *p, const c
         p++;
         break;
       }
-      case '<': // no tag
-        if (p[1] != ' ' && (unsigned)(p[1] - '0') > 9) return UNSURE;
+      case '<': // no tag: `a < b`, `<0.3%`
+        if (p[1] != ' ') {
+          const char *q = p + 1;
+          while ((unsigned)(*q - '0') < 10 || *q == '.') q++;
+          if (q == p + 1 || (*q != ' ' && *q != '%' && *q != ')' && *q != '\n')) return UNSURE;
+        }
         o = put_escaped(o, c);
         p++;
         break;
