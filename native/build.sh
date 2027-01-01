@@ -11,8 +11,8 @@ sources="site.c markdown.c vendor/md4c/md4c.c vendor/md4c/md4c-html.c vendor/md4
 # Starts 0.5 ms sooner (macOS has no static programs)
 STATIC=$([ "$(uname)" = Linux ] && echo -static || true)
 case "${1:-release}" in
-  release) ${CC:-cc} -O3 $STATIC $CFLAGS $sources index-*.S -lpthread -o build/site ;;
+  release) ${CC:-cc} -O3 $STATIC $CFLAGS $sources *.S -lpthread -o build/site ;;
   dev) ${TCC:-tcc} -DNO_ASSEMBLY $sources -lpthread -o build/site-dev ;;
-  check) ${CC:-cc} -O1 -g -DCHECK_PLANS -fsanitize=address,undefined -fno-sanitize-recover=all $sources index-*.S -lpthread -o build/site-check ;;
+  check) ${CC:-cc} -O1 -g -DCHECK_PLANS -fsanitize=address,undefined -fno-sanitize-recover=all $sources *.S -lpthread -o build/site-check ;;
   *) echo "usage: build.sh [release|dev|check]" >&2; exit 2 ;;
 esac

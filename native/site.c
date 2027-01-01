@@ -781,9 +781,9 @@ static void make_page(Worker *w, Page *page) {
       program = &own;
     }
     int ready = plan && follow(plan, w, &now);
-#ifdef CHECK_PLANS
-    Str planned = ready ? text("%.*s", ARG(as_str(w->small))) : S("");
-    if (ready) {
+#ifdef CHECK_PLANS // both ways
+    Str planned = ready ? GLUE(as_str(w->small)) : S("");
+    {
 #else
     if (!ready) {
 #endif

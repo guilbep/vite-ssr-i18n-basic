@@ -19,4 +19,7 @@ size_t md_fast(Markdown *, const char *text, size_t size, char *out);
 typedef struct { size_t at, size; } MdLink;
 const MdLink *md_links(const Markdown *, size_t *count);
 
-extern int md_use_avx512; // -1: find out
+// Which assembly is used: what the processor has, unless NO_ASSEMBLY is set in
+// the environment. AVX512_2: with VBMI2, of 2019 and later.
+enum { NOTHING, AVX2, AVX512, AVX512_2, NEON = 1 };
+extern int md_level;

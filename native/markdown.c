@@ -40,7 +40,29 @@ const MdLink *md_links(const Markdown *m, size_t *count) {
   return m->links;
 }
 
+// ---- What there is in assembly, and this processor can run
+
+int md_level = NOTHING;
+#if defined(__x86_64__) && !defined(NO_ASSEMBLY)
+void md_index_avx2(const char *, size_t, uint64_t *);
+void md_index_avx512(const char *, size_t, uint64_t *);
+size_t md_slug_avx512(const char *, size_t, char *);
+
+static int best_level(void) {
+  __builtin_cpu_init();
+  if (!__builtin_cpu_supports("avx2")) return NOTHING;
+  if (!__builtin_cpu_supports("avx512bw")) return AVX2;
+  return __builtin_cpu_supports("avx512vbmi2") && __builtin_cpu_supports("bmi2") ? AVX512_2 : AVX512;
+}
+#elif defined(__aarch64__) && !defined(NO_ASSEMBLY)
+void md_index_neon(const char *, size_t, uint64_t *);
+static int best_level(void) { return NEON; }
+#else
+static int best_level(void) { return NOTHING; }
+#endif
+
 Markdown *md_new(void) {
+  __atomic_store_n(&md_level, getenv("NO_ASSEMBLY") ? NOTHING : best_level(), __ATOMIC_RELAXED);
   return calloc(1, sizeof(Markdown));
 }
 
@@ -126,8 +148,13 @@ static size_t slug(const char *p, const char *end, char *o) {
 }
 
 static Id *find_id(Markdown *m, const char *text, size_t size) {
-  uint64_t h = 1469598103934665603u;
-  for (size_t i = 0; i < size; i++) h = (h ^ (unsigned char)text[i]) * 1099511628211u;
+  uint64_t h = size, part;
+  for (size_t i = 0; i < size; i += 8) {
+    part = 0;
+    memcpy(&part, text + i, size - i < 8 ? size - i : 8);
+    h = (h ^ part) * 0x9E3779B97F4A7C15u;
+    h ^= h >> 32;
+  }
   for (size_t i = h & (m->ids_room - 1);; i = (i + 1) & (m->ids_room - 1)) {
     Id *id = &m->ids[i];
     if (!id->text || (id->size == size && !memcmp(id->text, text, size))) return id;
@@ -168,7 +195,11 @@ static void add_id(Markdown *m, Id *at, const char *text, size_t size, int last)
 
 // Writes the id of a heading with this content; the table must have room
 static char *put_id(Markdown *m, const char *html, const char *end, char *o) {
-  size_t size = slug(html, end, o);
+  size_t size = (size_t)-1;
+#if defined(__x86_64__) && !defined(NO_ASSEMBLY)
+  if (md_level == AVX512_2 && end - html <= 64) size = md_slug_avx512(html, end - html, o);
+#endif
+  if (size == (size_t)-1) size = slug(html, end, o);
   if (!size) memcpy(o, "section", size = 7);
   Id *base = find_id(m, o, size);
   if (!base->text) {
@@ -210,10 +241,9 @@ static char *put_link(const char *p, const char *end, char *o) {
 //
 // It writes HTML that is minified, and keeps where the links are.
 
-int md_use_avx512 = -1;
-void md_index_avx512(const char *, size_t, uint64_t *);
 
-// Special: what the converter has to look at. Also a space after a space.
+// Special: what the converter has to look at. Also a space after a space, and
+// the point of `www.`
 static const unsigned char SPECIAL[256] = {
   [0] = 1, ['\t'] = 1, ['\n'] = 1, ['\r'] = 1, ['!'] = 1, ['"'] = 1, ['&'] = 1, ['*'] = 1,
   [':'] = 1, ['<'] = 1, ['>'] = 1, ['@'] = 1, ['['] = 1, ['\\'] = 1, [']'] = 1, ['_'] = 1,
@@ -221,22 +251,25 @@ static const unsigned char SPECIAL[256] = {
 };
 
 static void find_special(const char *p, size_t size, uint64_t *bits) {
-#if defined(__x86_64__)
-  if (md_use_avx512 < 0) md_use_avx512 = __builtin_cpu_supports("avx512bw");
-  if (md_use_avx512) {
-    md_index_avx512(p, size, bits);
-    return;
-  }
+#if defined(__x86_64__) && !defined(NO_ASSEMBLY)
+  if (md_level >= AVX512) return md_index_avx512(p, size, bits);
+  if (md_level == AVX2) return md_index_avx2(p, size, bits);
+#elif defined(__aarch64__) && !defined(NO_ASSEMBLY)
+  if (md_level == NEON) return md_index_neon(p, size, bits);
 #endif
-  uint64_t before = 0;
+  uint64_t before = 0, w1 = 0, w2 = 0;
   for (size_t i = 0; i < size; i += 64) {
-    uint64_t x = 0, spaces = 0;
+    uint64_t x = 0, spaces = 0, ws = 0, points = 0;
     for (int j = 0; j < 64; j++) {
       x |= (uint64_t)SPECIAL[(unsigned char)p[i + j]] << j;
       spaces |= (uint64_t)(p[i + j] == ' ') << j;
+      ws |= (uint64_t)(p[i + j] == 'w') << j;
+      points |= (uint64_t)(p[i + j] == '.') << j;
     }
-    bits[i / 64] = x | (spaces & (spaces << 1 | before));
+    bits[i / 64] = x | (spaces & (spaces << 1 | before)) | (points & (ws << 1 | w1) & (ws << 2 | w2));
     before = spaces >> 63;
+    w1 = ws >> 63;
+    w2 = ws >> 62;
   }
 }
 
@@ -277,9 +310,11 @@ static int is_letter_before(const char *p) { // the character that ends before p
 static int is_letter_after(const char *p) {
   return is_alnum(p[0]) || (unsigned char)p[0] == 0xC3;
 }
-static int is_link_char(unsigned char c) {
-  return is_alnum(c) || (c && strchr("/:.-_?=#%+,;", c));
-}
+static const unsigned char LINK[256] = {
+  ['0' ... '9'] = 1, ['A' ... 'Z'] = 1, ['a' ... 'z'] = 1, ['/'] = 1, [':'] = 1, ['.'] = 1, ['-'] = 1, ['_'] = 1,
+  ['?'] = 1, ['='] = 1, ['#'] = 1, ['%'] = 1, ['+'] = 1, [','] = 1, [';'] = 1,
+};
+static int is_link_char(unsigned char c) { return LINK[c]; }
 
 typedef enum { IN_LINE, IN_CELL, IN_HEADING } Place;
 
@@ -303,6 +338,11 @@ static const char *inline_text(Markdown *m, const In *in, const char *p, const c
         goto end;
       case ' ': // after another one
         if (place == IN_HEADING) return UNSURE; // the id counts them
+        p++;
+        break;
+      case '.': // after `ww`: an address is a link too
+        if (p - start >= 3 && p[-3] == 'w' && (p - start == 3 || p[-4] != '/')) return UNSURE;
+        *o++ = c;
         p++;
         break;
       case ']':
@@ -441,9 +481,6 @@ static int list_marker(const char *p) {
 size_t md_fast(Markdown *m, const char *text, size_t size, char *out) {
   const char *p = text, *end = text + size;
   char *o = out;
-  for (const char *w = p; (w = memmem(w, end - w, "www.", 4)); w += 4) {
-    if (w == text || w[-1] != '/') return NO; // a link too
-  }
   m->bits = grow(m->bits, &m->bits_room, size / 64 + 16, sizeof(uint64_t));
   find_special(text, size + 1, m->bits);
   clear_ids(m, size);

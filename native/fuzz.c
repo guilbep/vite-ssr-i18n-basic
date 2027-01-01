@@ -24,6 +24,13 @@ static int check(size_t size) {
   memset(page + size, 0, MD_SLACK);
   size_t n = md_fast(m, page, size, a);
   if (n == (size_t)-1) return 0;
+  if (md_level) {
+    int level = md_level;
+    md_level = 0;
+    size_t without = md_fast(m, page, size, b);
+    md_level = level;
+    if (without != n || memcmp(a, b, n)) printf("The assembly makes a difference:\n%s\n", page), exit(1);
+  }
   size_t c = minify_html((Str){b, md_complete(m, page, size, b)}, b2);
   memcpy(b, b2, c);
   size_t links, found = 0;
@@ -65,7 +72,7 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < COUNT; i++) fwrite(PARTS[i], 1, strlen(PARTS[i]) + 1, stdout);
     return 0;
   }
-  int fast = 0;
+  int fast = 0, best = md_level;
   for (int i = 2; i < argc; i++) {
     FILE *f = fopen(argv[i], "rb");
     size_t size = fread(page, 1, sizeof(page) - MD_SLACK - 1, f);
@@ -90,6 +97,7 @@ int main(int argc, char **argv) {
         size += strlen(strcpy(page + size, part));
       }
       page[size++] = '\n';
+      md_level = best - rand() % (best + 1); // with the assembly and without
       same += check(size);
     }
   }
