@@ -177,7 +177,7 @@ export class AssetProcessor {
     }
 
     visited.add(cssFilePath);
-    const dependencies = [cssFilePath]; // Include the file itself
+    const dependencies = [];
 
     try {
       const content = readFileSync(cssFilePath, "utf8");
@@ -205,6 +205,7 @@ export class AssetProcessor {
       console.warn(`⚠️  Failed to resolve CSS dependencies for ${cssFilePath}:`, error.message);
     }
 
+    dependencies.push(cssFilePath); // after its imports, as in a browser, to override them
     return dependencies;
   }
 
