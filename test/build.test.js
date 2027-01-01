@@ -471,3 +471,15 @@ test("a page lists the Markdown pages in a folder", async (t) => {
     "/en/blog/b | Newest &amp; best | 2026-10-01",
   ]);
 });
+
+test("a stylesheet comes after those it imports, to override them", async (t) => {
+  const site = createSite(t, "demo");
+  site.write("src/assets/css/first.css", "a { color: blue }");
+  site.write("src/assets/css/second.css", '@import "./first.css";\na { color: green }');
+  site.write("src/assets/css/order.css", '@import "./second.css";\na { color: red }');
+  await built(site);
+  const manifest = JSON.parse(site.read("dist/asset-manifest.json"));
+  const css = site.read(`dist${manifest["/assets/styles/order.css"]}`);
+  const order = ["#00f", "green", "red"].map((color) => css.replace("blue", "#00f").indexOf(color));
+  assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], css);
+});

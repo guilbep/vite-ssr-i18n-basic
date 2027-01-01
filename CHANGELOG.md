@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## [4.3.0] – 2027-01-01
+
+### Fixed
+
+- A stylesheet now comes after the files it `@import`s, as in a browser, so it can override them. It used to come before, and the imported rules won. If your site looks different after this, a rule in an imported file was overriding yours.
+
 ## [4.2.0] – 2026-12-31
 
 ### Added
