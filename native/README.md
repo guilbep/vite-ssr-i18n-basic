@@ -10,14 +10,14 @@ native/build/site dev my-site           # serves it, and reloads pages at each c
 
 ## Speed
 
-2,000 pages, 4 cores of a 2.3 GHz Xeon, whole process, the best of 5 to 7 runs, in ms:
+2,000 pages, 4 cores of a 2.3 GHz Xeon, whole process, the best of 5 runs, in ms:
 
 | | First build | One page edited | Nothing changed |
 | - | - | - | - |
-| Hugo 0.172.1 | 666 | 710 | 884 |
+| Hugo 0.172.1 | 706 | 710 | 884 |
 | Plugin 4.2.0, its build command, `incremental` | 407 | 206 | 120 |
-| This, without assembly | 17.9 | 4.7 | 4.6 |
-| This | 16.1 | 5.2 | 4.4 |
+| This, without assembly | 17.9 | 4.7 | 4.7 |
+| This | 17.5 | 5.2 | 4.4 |
 
 Starting any program takes 1.6 ms of that, and the disk most of the rest: a program that only creates 2,000 files of this size needs 7.6 ms. So with all four cores the assembly hardly shows in the whole; it does in the processor's time below. `node native/bench.mjs` measures the last three, and the Markdown converters alone:
 
@@ -29,6 +29,14 @@ Starting any program takes 1.6 ms of that, and the disk most of the rest: a prog
 | With AVX-512 | 5.5 | 1,074 |
 
 These pages are all alike, which flatters every tool. On the 69 posts of a real blog, md4c takes 2.2 ms, the C 1.2 ms and the assembly 0.65 ms.
+
+On GitHub's machines (first build / one page edited, in ms):
+
+| | Plugin 4.2.0 | This | Converter in C | With assembly |
+| - | - | - | - | - |
+| Linux, ARM | 356 / 212 | 15.7 / 4.1 | 11.2 | 6.3 |
+| Linux, AMD EPYC | 525 / 275 | 30.8 / 6.3 | 13.9 | 5.3 |
+| macOS, M1 (virtual) | 522 / 225 | 93.4 / 7.4 | 13.0 | 7.1 |
 
 What made the difference, in order:
 
