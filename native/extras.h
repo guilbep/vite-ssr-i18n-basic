@@ -103,7 +103,9 @@ static void make_own(const char *source, const char *output, Page *page, int l, 
   Program program = {0};
   Build b = {.locale = l, .file = "a built-in page", .title = {.kind = F_TITLE}, .body = constant(S(""))};
   TemplateIn in = {str(source), "a built-in page"};
+  pthread_mutex_lock(&layout_lock); // it may find missing translations
   work_out(&b, &program, read_nodes(&in, 0, NULL), NULL);
+  pthread_mutex_unlock(&layout_lock);
   Buf html = {0};
   run(&program, &(Now){.page = page, .l = l, .title = title, .fields = fields}, &html);
   char *small = alloc(html.n + 1);
@@ -221,7 +223,8 @@ static void compare_with_last(void) {
   Str now = page_list();
   int known = read_into(&old, STATE, 0);
   Str a = as_str(old), b = now;
-  int changed = !known;
+  struct stat dist;
+  int changed = !known || stat("dist", &dist); // then there is nothing to compare with
   while (!changed && a.n && b.n) {
     Str x = next_line(&a), y = next_line(&b);
     changed = !x.n || !same(from(x, 1), from(y, 1));
@@ -252,7 +255,7 @@ static void compare_with_last(void) {
   for (size_t i = 0; i < page_count; i++) {
     for (int l = 0; l < locale_count; l++) {
       if (!pages[i].file[l].n || (l && pages[i].file[l].p == pages[i].file[l - 1].p)) continue;
-      int64_t time = modified(zero_ended(text("src/pages/%.*s", ARG(pages[i].file[l]))));
+      int64_t time = modified(GLUE(S("src/pages/"), pages[i].file[l]).p);
       if (time > newest_page) newest_page = time;
     }
   }

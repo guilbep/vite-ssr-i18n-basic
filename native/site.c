@@ -80,7 +80,7 @@ static void load_pages(Json *config) {
     page->hidden = is(get(r, S("hidden")), "true");
     for (int l = 0; l < locale_count; l++) {
       Str p = text_for(path, locales[l]);
-      if (p.n) page->path[l] = text("%.*s%.*s", ARG(bases[l]), ARG(p));
+      if (p.n) page->path[l] = GLUE(bases[l], p);
       page->title[l] = text_for(get(r, S("title")), locales[l]);
     }
   }
@@ -100,7 +100,7 @@ static void load_pages(Json *config) {
       if (own == l || (own < 0 && !page->file[l].n)) page->file[l] = files.items[i];
       if (page->path[l].p) continue;
       if (page->title[l].p) continue; // listed, without a path in this language
-      page->path[l] = same(key, S("index")) ? text("%.*s/", ARG(bases[l])) : text("%.*s/%.*s", ARG(bases[l]), ARG(key));
+      page->path[l] = GLUE(bases[l], S("/"), same(key, S("index")) ? S("") : key);
     }
   }
 }
@@ -110,8 +110,8 @@ static Str output_of(Page *page, int l) {
   if (starts(p, S("/"))) p = from(p, 1);
   if (ends(p, S("/"))) p.n--;
   if (!p.n) p = S("index");
-  for (int i = 0; i < locale_count; i++) if (same(p, locales[i])) return text("dist/%.*s/index.html", ARG(p));
-  return text(ends(p, S(".html")) ? "dist/%.*s" : "dist/%.*s.html", ARG(p));
+  for (int i = 0; i < locale_count; i++) if (same(p, locales[i])) return GLUE(S("dist/"), p, S("/index.html"));
+  return GLUE(S("dist/"), p, ends(p, S(".html")) ? S("") : S(".html"));
 }
 
 // ---- Frontmatter: `name: value`, one on each line
@@ -187,7 +187,7 @@ static Items pages_in(Str folder, int l) {
     Page *page = &pages[i];
     if (!page->markdown || !page->file[l].n || !starts(page->key, prefix)) continue;
     Buf b = {0};
-    read_into(&b, zero_ended(text("src/pages/%.*s", ARG(page->file[l]))), 1);
+    read_into(&b, GLUE(S("src/pages/"), page->file[l]).p, 1);
     Item item = {.key = page->key, .path = page->path[l]};
     size_t at = read_fields(as_str(b), &item.data, page->file[l]);
     item.title = title_of(&item.data, from(as_str(b), at), page->key);
@@ -535,7 +535,7 @@ typedef struct {
   List links; // to check: the path, the link as written, the page that has it
   Fields fields;
   Markdown *markdown;
-  int made, same, planned;
+  int made, same, planned, makes_extras;
 } Worker;
 typedef struct { Page *page; int l; Str title, body; Fields *fields; } Now;
 
@@ -568,7 +568,7 @@ static void put(Buf *out, Value *v, Now *now, int raw) {
 }
 
 static void run(Program *program, Now *now, Buf *out) {
-  static __thread Buf x, y;
+  static PER_THREAD Buf x, y;
   for (size_t i = 0; i < program->count; i++) {
     Op *op = &program->ops[i];
     switch (op->type) {
@@ -590,7 +590,7 @@ static void run(Program *program, Now *now, Buf *out) {
 static Str joined(Str folder, Str path) {
   Str parts[64];
   int n = 0;
-  Str both = text("%.*s/%.*s", ARG(folder), ARG(path));
+  Str both = GLUE(folder, S("/"), path);
   int slash = ends(both, S("/")) || ends(both, S("/.")) || ends(both, S("/.."));
   while (both.n) {
     const char *end = memchr(both.p, '/', both.n);
@@ -732,7 +732,7 @@ static void rewrite(Worker *w, Page *page, int l, Str name) {
 
 // While pages are made there is no STATE: if the build stops half way, the next
 // one makes them all
-static void drop_state(void);
+static void drop_state(void), make_extras(void);
 #include "plan.h"
 static void make_page(Worker *w, Page *page) {
   Str read = {0}, source = {0};
@@ -811,6 +811,7 @@ static pthread_mutex_t next_lock = PTHREAD_MUTEX_INITIALIZER;
 static void *work(void *arg) {
   Worker *w = arg;
   w->markdown = md_new();
+  if (w->makes_extras) make_extras();
   for (;;) {
     pthread_mutex_lock(&next_lock);
     size_t at = next_page;
@@ -973,13 +974,17 @@ int main(int argc, char **argv) {
   copy_assets("images", "images");
   copy_assets("markdown", "markdown");
   write_manifest();
-  make_extras();
 
+#ifdef __TINYC__
+  long cores = 1;
+#else
   long cores = sysconf(_SC_NPROCESSORS_ONLN);
+#endif
   int threads = cores < 1 ? 1 : cores > THREADS ? THREADS : (int)cores;
   if ((size_t)threads > page_count / 16 + 1) threads = page_count / 16 + 1;
   static Worker workers[THREADS];
   pthread_t ids[THREADS];
+  workers[0].makes_extras = 1;
   for (int i = 1; i < threads; i++) if (pthread_create(&ids[i], NULL, work, &workers[i])) fail("cannot start a thread");
   work(&workers[0]);
   int made = 0, unchanged = 0;

@@ -29,7 +29,26 @@ static void fail(const char *format, ...) {
   exit(1);
 }
 
+#ifdef __TINYC__ // it has none, so site.c starts no threads with it
+#define PER_THREAD
+#else
+#define PER_THREAD __thread
+#endif
+
+// Zeroed memory. Small pieces come from one block: there are many.
 static void *alloc(size_t size) {
+  static PER_THREAD struct { char *p; size_t left; } block;
+  size = (size + 15) & ~(size_t)15;
+#ifndef CHECK_PLANS // the sanitizers see more when each has its own
+  if (size <= 1024) {
+    if (block.left < size) {
+      if (!(block.p = calloc(1, block.left = 1 << 16))) fail("out of memory");
+    }
+    block.left -= size;
+    block.p += size;
+    return block.p - size;
+  }
+#endif
   void *p = calloc(1, size ? size : 1);
   if (!p) fail("out of memory");
   return p;
@@ -62,6 +81,19 @@ static Str text(const char *format, ...) {
   va_start(args, format);
   int n = vasprintf(&p, format, args);
   if (n < 0) fail("out of memory");
+  return (Str){p, n};
+}
+
+// The texts one after the other, and a zero byte
+#define GLUE(...) glue((Str[]){__VA_ARGS__}, sizeof((Str[]){__VA_ARGS__}) / sizeof(Str))
+static Str glue(const Str *parts, size_t count) {
+  size_t n = 0;
+  for (size_t i = 0; i < count; i++) n += parts[i].n;
+  char *p = alloc(n + 1), *o = p;
+  for (size_t i = 0; i < count; i++) {
+    if (parts[i].n) memcpy(o, parts[i].p, parts[i].n);
+    o += parts[i].n;
+  }
   return (Str){p, n};
 }
 
@@ -166,18 +198,18 @@ static void push(List *list, Str s) {
 
 // Files at any depth, relative to `root`
 static void find_files(List *list, const char *root, Str folder, int hidden) {
-  DIR *d = opendir(zero_ended(text("%s/%.*s", root, ARG(folder))));
+  DIR *d = opendir(GLUE(str(root), S("/"), folder).p);
   if (!d) return;
   for (struct dirent *e; (e = readdir(d));) {
     if (e->d_name[0] == '.' && (!hidden || !e->d_name[1] || !strcmp(e->d_name, ".."))) continue;
-    Str path = text("%.*s%s", ARG(folder), e->d_name);
+    Str path = GLUE(folder, str(e->d_name));
     int type = e->d_type;
     if (type != DT_REG && type != DT_DIR) { // a link, or a file system without types
       struct stat s;
-      if (stat(zero_ended(text("%s/%.*s", root, ARG(path))), &s)) continue;
+      if (stat(GLUE(str(root), S("/"), path).p, &s)) continue;
       type = S_ISDIR(s.st_mode) ? DT_DIR : DT_REG;
     }
-    if (type == DT_DIR) find_files(list, root, text("%.*s/", ARG(path)), hidden);
+    if (type == DT_DIR) find_files(list, root, GLUE(path, S("/")), hidden);
     else push(list, path);
   }
   closedir(d);
