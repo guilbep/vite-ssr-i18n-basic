@@ -350,8 +350,21 @@ static const char *inline_text(Markdown *m, const In *in, const char *p, const c
         *o++ = c;
         p++;
         break;
-      case '~': // about: `~80 %`
-        if ((p > start && p[-1] != ' ') || !is_alnum(p[1]) || p[1] > '9') return UNSURE;
+      case '~': { // about: `~80 %`. No strikethrough can end here.
+        char before = p > start ? p[-1] : ' ';
+        if (before != ' ' && before != '(' && before != '*') return UNSURE;
+        if (!is_alnum(p[1])) return UNSURE;
+        *o++ = c;
+        p++;
+        break;
+      }
+      case '<': // no tag
+        if (p[1] != ' ' && (unsigned)(p[1] - '0') > 9) return UNSURE;
+        o = put_escaped(o, c);
+        p++;
+        break;
+      case '@': // no address
+        if (p > start && !strchr(" ([\"", p[-1])) return UNSURE;
         *o++ = c;
         p++;
         break;
@@ -446,7 +459,7 @@ static const char *inline_text(Markdown *m, const In *in, const char *p, const c
         p = q + 1;
         break;
       }
-      default: // < \ @ and control characters
+      default: // \ and control characters
         return UNSURE;
     }
   }
@@ -478,6 +491,51 @@ static int list_marker(const char *p) {
   return n && p[n] == '.' && p[n + 1] == ' ' ? n + 2 : 0;
 }
 
+// A list whose markers are `indent` spaces from the start of the line, and the
+// lists in it. NULL: not sure.
+static const char *list(Markdown *m, const In *in, const char *p, const char *end, int indent, char **out) {
+  char *o = *out, c = p[indent];
+  int marker = list_marker(p + indent), ordered = is_alnum(c);
+  if (indent > 12) return UNSURE;
+  if (!ordered) {
+    PUT("<ul> ");
+  } else if (c == '1' && marker == 3) {
+    PUT("<ol> ");
+  } else {
+    if (c == '0' || marker > 8 || indent) return UNSURE;
+    PUT("<ol start=\"");
+    memcpy(o, p, marker - 2);
+    o += marker - 2;
+    PUT("\"> ");
+  }
+  while (p < end) {
+    int spaces = 0;
+    while (p[spaces] == ' ') spaces++;
+    if (spaces < indent) break; // of the list around this one, if any
+    if (spaces > indent || !(marker = list_marker(p + indent))) {
+      if (spaces == 0 && *p == '\n') break;
+      return UNSURE;
+    }
+    p += indent;
+    if (ordered ? !is_alnum(*p) : *p != c) return UNSURE; // another list
+    p += marker;
+    if (!is_text_start(p)) return UNSURE;
+    PUT("<li>");
+    if (!(p = inline_text(m, in, p, NULL, IN_LINE, &o)) || p[-1] == ' ') return UNSURE;
+    p++;
+    spaces = 0;
+    while (p + spaces < end && p[spaces] == ' ') spaces++;
+    if (spaces == indent + marker && list_marker(p + spaces)) {
+      if (!(p = list(m, in, p, end, spaces, &o))) return UNSURE;
+    }
+    PUT("</li> ");
+  }
+  if (ordered) PUT("</ol> ");
+  else PUT("</ul> ");
+  *out = o;
+  return p;
+}
+
 size_t md_fast(Markdown *m, const char *text, size_t size, char *out) {
   const char *p = text, *end = text + size;
   char *o = out;
@@ -487,7 +545,6 @@ size_t md_fast(Markdown *m, const char *text, size_t size, char *out) {
   m->out = out;
   m->links_count = 0;
   In in = {text, m->bits};
-  int marker;
 
   while (p < end) {
     char c = *p;
@@ -516,34 +573,23 @@ size_t md_fast(Markdown *m, const char *text, size_t size, char *out) {
       PUT("</h");
       *o++ = '0' + level;
       PUT("> ");
-    } else if ((marker = list_marker(p))) {
-      int ordered = marker > 2 || is_alnum(c);
-      if (!ordered) {
-        PUT("<ul> ");
-      } else if (c == '1' && marker == 3) {
-        PUT("<ol> ");
-      } else {
-        if (c == '0' || marker > 8) return NO;
-        PUT("<ol start=\"");
-        memcpy(o, p, marker - 2);
-        o += marker - 2;
-        PUT("\"> ");
-      }
-      for (int next; p < end && (next = list_marker(p)); ) {
-        if (ordered ? !is_alnum(*p) : *p != c) return NO; // another list
-        p += next;
-        if (!is_text_start(p)) return NO;
-        PUT("<li>");
-        if (!(p = inline_text(m, &in, p, NULL, IN_LINE, &o)) || p[-1] == ' ') return NO;
-        PUT("</li> ");
-        p++;
-      }
-      if (ordered) PUT("</ol> ");
-      else PUT("</ul> ");
+    } else if (list_marker(p)) {
+      if (!(p = list(m, &in, p, end, 0, &o))) return NO;
       if (p < end && *p != '\n') return NO;
       while (p < end && *p == '\n') p++;
       // The list may go on, with other spacing
       if (p < end && (*p == ' ' || list_marker(p))) return NO;
+    } else if (c == '>') {
+      PUT("<blockquote> <p>");
+      for (;;) {
+        if (p[1] != ' ' || !is_text_start(p + 2)) return NO;
+        if (!(p = inline_text(m, &in, p + 2, NULL, IN_LINE, &o)) || p[-1] == ' ') return NO;
+        p++;
+        if (p >= end || *p != '>') break;
+        *o++ = ' ';
+      }
+      if (p < end && *p != '\n') return NO;
+      PUT("</p> </blockquote> ");
     } else if (c == '`' && p[1] == '`') {
       if (p[2] != '`' || p[3] == '`') return NO;
       p += 3;
@@ -600,10 +646,9 @@ size_t md_fast(Markdown *m, const char *text, size_t size, char *out) {
         PUT("<tr> ");
         while (*p != '\n') {
           while (*p == ' ') p++;
-          if (*p == '|') return NO;
           if (row) PUT("<td>");
           else PUT("<th>");
-          if (!(p = inline_text(m, &in, p, NULL, IN_CELL, &o)) || *p != '|') return NO;
+          if (*p != '|' && (!(p = inline_text(m, &in, p, NULL, IN_CELL, &o)) || *p != '|')) return NO;
           while (o[-1] == ' ') o--;
           if (row) PUT("</td> ");
           else PUT("</th> ");
@@ -641,7 +686,7 @@ size_t md_fast(Markdown *m, const char *text, size_t size, char *out) {
 
 static void collect(const MD_CHAR *text, MD_SIZE size, void *data) {
   Markdown *m = data;
-  m->raw = grow(m->raw, &m->raw_room, m->raw_size + size + 1, 1);
+  m->raw = grow(m->raw, &m->raw_room, m->raw_size + size + 16, 1); // and zeros to look ahead in
   memcpy(m->raw + m->raw_size, text, size);
   m->raw_size += size;
 }
@@ -690,7 +735,7 @@ size_t md_complete(Markdown *m, const char *text, size_t size, char *out) {
     abort();
   }
   collect("", 0, m);
-  m->raw[m->raw_size] = 0;
+  memset(m->raw + m->raw_size, 0, 16);
   fix_strikethrough(m, text, size);
   clear_ids(m, size);
   const char *p = m->raw, *end = p + m->raw_size;
